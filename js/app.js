@@ -999,12 +999,12 @@ function renderReader(number, jumpToAyah) {
     .join("");
 
 list.querySelectorAll('[data-action="bookmark"]').forEach((btn) => {
-    btn.addEventListener("click", (e) => {
+    btn.addEventListener("click", async (e) => {
         e.stopPropagation();
         const ayahNum = Number(btn.dataset.ayah);
-        
-        // 1. Toggle the bookmark
-        toggleBookmark(number, meta ? meta.name : '', ayahNum);
+
+        // 1. Toggle the bookmark and wait for state/API refresh
+        await toggleBookmark(number, meta ? meta.name : '', ayahNum);
 
         // 2. Update progress
         if (typeof saveProgress === "function") {
@@ -1029,10 +1029,10 @@ list.querySelectorAll('[data-action="bookmark"]').forEach((btn) => {
         }
 
         // 4. Update button UI styling and icon instantly based on state
-        const isNowBookmarked = typeof isBookmarked === "function" 
-            ? isBookmarked(number, ayahNum) 
+        const isNowBookmarked = typeof isBookmarked === "function"
+            ? isBookmarked(number, ayahNum)
             : false;
-            
+
         if (isNowBookmarked) {
             btn.classList.add("is-active");
             btn.innerHTML = ICONS.bookmarkFilled;
@@ -2114,7 +2114,7 @@ function renderAccount() {
       <div class="account-avatar">${state.user.name ? state.user.name[0].toUpperCase() : "U"}</div>
       <h2 style="font-family:var(--serif); font-weight:500;">${state.user.name || "Reader"}</h2>
       <p style="color:var(--muted); margin-bottom:20px;">${state.user.email}</p>
-      <p style="color:var(--muted); font-size:.85rem;">${state.bookmarks.length} bookmark${state.bookmarks.length === 1 ? "" : "s"} saved to your account</p>
+      <p style="color:var(--muted); font-size:.85rem;">${(state.bookmarks ? state.bookmarks.length : 0) + (state.translationBookmarks ? state.translationBookmarks.length : 0) + (typeof qmGetBookmarks === "function" ? qmGetBookmarks().length : (state.qmBookmarks ? state.qmBookmarks.length : 0))} ${((state.bookmarks ? state.bookmarks.length : 0) + (state.translationBookmarks ? state.translationBookmarks.length : 0) + (typeof qmGetBookmarks === "function" ? qmGetBookmarks().length : (state.qmBookmarks ? state.qmBookmarks.length : 0))) === 1 ? "bookmark" : "bookmarks"} saved to your account</p>
       <button class="btn btn--ghost" id="logout-btn" style="margin-top:16px;">Log out</button>
     </div>
   `;
