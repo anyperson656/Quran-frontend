@@ -855,7 +855,7 @@ const NORMAL_RECITERS = [
   { id: "minshawi", name: "Mohamed Siddiq El-Minshawi", sub: "", folder: "Minshawy_Murattal_128kbps" },
   { id: "husary", name: "Mahmoud Khalil Al-Husary", sub: "", folder: "Husary_128kbps" },
   { id: "alafasy", name: "Mishary Rashid Alafasy", sub: "", folder: "Alafasy_128kbps" },
-  { id: "maher_murattal_64", name: "Maher Al-Muaiqly", sub: "Murattal / Alternative", folder: "Maher_AlMuaiqly_64kbps" },
+  { id: "abdul_basit_mujawwad", name: "Abdul Basit Abdul Samad", sub: "", folder: "Abdul_Basit_Mujawwad_128kbps" },
   { id: "saud_alshuraim", name: "Saud Al-Shuraim", sub: "", folder: "Saood_ash-Shuraym_128kbps" },
 ];
 
@@ -1760,7 +1760,7 @@ const RECITERS = [
   { id: "minshawi",              name: "Mohamed Siddiq El-Minshawi",                sub: "",                           folder: "Minshawy_Murattal_128kbps" },
   { id: "husary",                name: "Mahmoud Khalil Al-Husary",                  sub: "",                           folder: "Husary_128kbps" },
   { id: "alafasy",               name: "Mishary Rashid Alafasy",                    sub: "",                           folder: "Alafasy_128kbps" },
-  { id: "maher_murattal_64",     name: "Maher Al-Muaiqly",                          sub: "Murattal / Alternative",     folder: "Maher_AlMuaiqly_64kbps" },
+  { id: "abdul_basit_mujawwad", name: "Abdul Basit Abdul Samad",                    sub: "",                   folder: "Abdul_Basit_Mujawwad_128kbps" },
   { id: "saud_alshuraim",        name: "Saud Al-Shuraim",                           sub: "",                           folder: "Saood_ash-Shuraym_128kbps" },
 ];
 
@@ -1836,7 +1836,7 @@ const ARABIC_SAMPLE = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱل
 
 const ARABIC_FONTS = [
   { id: "uthmani", name: "Uthmani script (Default)", family: "Amiri Quran", google: "Amiri+Quran" },
-  { id: "indopak", name: "IndoPak Nastaleeq", family: "Noto Nastaliq Urdu", google: "Noto+Nastaliq+Urdu" },
+  { id: "indopak", name: "Naskh Script (Noto Naskh Arabic)", family: "Noto Naskh Arabic", google: "Noto+Naskh+Arabic" },
   // Add  file: "assets/fonts/KFGQPC-Hafs-Smart.woff2"  only AFTER you put the file there (until then it looks like the default).
   { id: "kfgqpc", name: "KFGQPC Hafs Smart", family: "KFGQPC Hafs Smart",
     local: ["KFGQPC Uthmanic Script HAFS", "KFGQPC HAFS Uthmanic Script"] },
@@ -4483,6 +4483,170 @@ function qmWireGlobals() {
   });
 }
 qmWireGlobals();
+
+
+/* =====================================================
+   FLOATING AUTO-SCROLL PILL
+   Self-contained: it only reads location.hash, #app[data-theme]
+   and #player-bar, and appends its own element to <body>.
+   ===================================================== */
+(function initAutoScrollPill() {
+  const appEl = document.getElementById("app");
+  if (!appEl) return;
+
+  const SPEEDS = [12, 20, 30, 45, 65, 90, 125, 170]; // pixels per second
+  const DEFAULT_SPEED = 2;                           // starts slow (30 px/s)
+  const BOTTOM_FRAMES = 20;                          // ~⅓ s at the page end before stopping
+
+  const ICON = {
+    play: `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.4-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z"/></svg>`,
+    stop: `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>`,
+    minus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>`,
+    plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>`,
+    dismiss: `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM7.6 10.8h8.8a1.2 1.2 0 0 1 0 2.4H7.6a1.2 1.2 0 0 1 0-2.4z"/></svg>`,
+  };
+
+  const pill = document.createElement("div");
+  pill.className = "ap-pill";
+  pill.id = "autoscroll-pill";
+  pill.hidden = true;
+  pill.setAttribute("role", "group");
+  pill.setAttribute("aria-label", "Auto-scroll controls");
+  pill.innerHTML = `
+    <button type="button" class="ap-btn" data-ap="toggle" aria-label="Start auto-scroll" title="Start auto-scroll">${ICON.play}</button>
+    <div class="ap-extra" aria-hidden="true">
+      <button type="button" class="ap-btn" data-ap="slower" aria-label="Scroll slower" title="Slower">${ICON.minus}</button>
+      <button type="button" class="ap-btn" data-ap="faster" aria-label="Scroll faster" title="Faster">${ICON.plus}</button>
+    </div>
+    <button type="button" class="ap-btn" data-ap="dismiss" aria-label="Hide auto-scroll" title="Hide">${ICON.dismiss}</button>
+  `;
+  document.body.appendChild(pill);
+
+  const toggleBtn = pill.querySelector('[data-ap="toggle"]');
+  const extra = pill.querySelector(".ap-extra");
+
+  let currentKey = null;   // which Surah/Parah we are on (null = not a reader page)
+  let dismissed = false;   // user hid the pill for this Surah/Parah
+  let scrolling = false;
+  let speedIdx = DEFAULT_SPEED;
+  let raf = 0, last = 0, acc = 0, bottomFrames = 0;
+
+  // Reader pages only. Returns e.g. "surah/2", "translation/para/5", "quran/1", or null.
+  function readerKey() {
+    const path = location.hash.replace(/^#\/?/, "").split("?")[0];
+    const [name, a, b] = path.split("/");
+    if ((name === "surah" || name === "para") && a) return `${name}/${a}`;
+    if (name === "quran") return `quran/${a || 1}`;
+    if (name === "translation" && (a === "surah" || a === "para")) return `translation/${a}/${b || 1}`;
+    return null;
+  }
+
+  function setActiveUi(on) {
+    pill.classList.toggle("is-active", on);
+    extra.setAttribute("aria-hidden", String(!on));
+    extra.inert = !on;
+    toggleBtn.innerHTML = on ? ICON.stop : ICON.play;
+    const label = on ? "Stop auto-scroll" : "Start auto-scroll";
+    toggleBtn.setAttribute("aria-label", label);
+    toggleBtn.title = label;
+  }
+
+  function tick(ts) {
+    if (!scrolling) return;
+    if (!last) last = ts;
+    const dt = Math.min(ts - last, 100); // ignore long gaps (e.g. background tab)
+    last = ts;
+    acc += (SPEEDS[speedIdx] * dt) / 1000;
+    const step = Math.floor(acc);
+    if (step >= 1) {
+      window.scrollBy({ top: step, left: 0, behavior: "instant" });
+      acc -= step;
+    }
+    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+    bottomFrames = atBottom ? bottomFrames + 1 : 0;
+    if (bottomFrames >= BOTTOM_FRAMES) { stopScroll(); return; } // reached the end
+    raf = requestAnimationFrame(tick);
+  }
+
+  function startScroll() {
+    if (scrolling) return;
+    scrolling = true;
+    last = 0; acc = 0; bottomFrames = 0;
+    setActiveUi(true);
+    raf = requestAnimationFrame(tick);
+  }
+
+  function stopScroll() {
+    scrolling = false;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    setActiveUi(false);
+  }
+
+  function setSpeed(delta) {
+    speedIdx = Math.max(0, Math.min(SPEEDS.length - 1, speedIdx + delta));
+    const note = `Speed ${speedIdx + 1} of ${SPEEDS.length}`;
+    pill.querySelector('[data-ap="slower"]').title = `Slower (${note})`;
+    pill.querySelector('[data-ap="faster"]').title = `Faster (${note})`;
+  }
+
+  // Visibility, theme and "lift above the recitation bar"
+  function sync() {
+    pill.hidden = !currentKey || dismissed;
+
+    const theme = appEl.getAttribute("data-theme") || document.documentElement.getAttribute("data-theme") || "light";
+    if (pill.dataset.theme !== theme) pill.dataset.theme = theme;
+
+    const bar = document.getElementById("player-bar");
+    let bottom = null;
+    if (bar && bar.classList.contains("is-visible") && !bar.hidden) {
+      const cs = getComputedStyle(bar);
+      if (cs.display !== "none") bottom = bar.offsetHeight + (parseFloat(cs.bottom) || 0) + 10;
+    }
+    if (bottom === null) pill.style.removeProperty("--ap-bottom");
+    else pill.style.setProperty("--ap-bottom", bottom + "px");
+  }
+
+  function onRoute() {
+    const key = readerKey();
+    if (key !== currentKey) {      // opened / left / switched to another Surah or Parah
+      stopScroll();
+      dismissed = false;
+      currentKey = key;
+    }
+    sync();
+  }
+
+  pill.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-ap]");
+    if (!btn) return;
+    const action = btn.dataset.ap;
+    if (action === "toggle") (scrolling ? stopScroll : startScroll)();
+    else if (action === "faster") setSpeed(1);
+    else if (action === "slower") setSpeed(-1);
+    else if (action === "dismiss") { stopScroll(); dismissed = true; sync(); }
+  });
+
+  // The player bar lives inside #app, which is rebuilt on shell renders:
+  // re-attach the observer each time, and re-check theme / position.
+  let barObserver = null;
+  function watchPlayerBar() {
+    if (barObserver) barObserver.disconnect();
+    const bar = document.getElementById("player-bar");
+    if (!bar) return;
+    barObserver = new MutationObserver(sync);
+    barObserver.observe(bar, { attributes: true, attributeFilter: ["class", "style", "hidden"] });
+  }
+  new MutationObserver(() => { watchPlayerBar(); sync(); })
+    .observe(appEl, { childList: true, attributes: true, attributeFilter: ["data-theme"] });
+
+  window.addEventListener("hashchange", onRoute);
+  window.addEventListener("resize", sync);
+  setActiveUi(false);
+  setSpeed(0);
+  watchPlayerBar();
+  onRoute();
+})();
 
 
 /* =====================================================

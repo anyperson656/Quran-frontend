@@ -1218,3 +1218,51 @@ html[data-arabic-weight="bold"] .translation-row__arabic{ font-weight: 700 !impo
 .qm-surah-menu__tick{ width:18px; height:18px; flex-shrink:0; opacity:0; color: var(--ink); }
 .qm-surah-menu__tick svg{ width:100%; height:100%; }
 .qm-surah-menu__item.is-current .qm-surah-menu__tick{ opacity:.7; }
+
+
+/* =========================================================
+   FLOATING AUTO-SCROLL PILL (bottom-left, reader pages only)
+   ========================================================= */
+.ap-pill{
+  position: fixed; left: 16px; z-index: 48;
+  bottom: var(--ap-bottom, calc(16px + env(safe-area-inset-bottom, 0px)));
+  display: flex; align-items: center; gap: 2px;
+  padding: 5px 8px; border-radius: 999px;
+  backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+  transition: bottom .28s ease, background .2s ease;
+  /* light theme (default): glassy white, dark icons */
+  background: rgba(255,255,255,.62); color: #111;
+  border: 1px solid rgba(255,255,255,.75);
+  box-shadow: 0 8px 24px rgba(0,0,0,.16);
+}
+.ap-pill[hidden]{ display:none; }
+.ap-pill[data-theme="dark"]{
+  background: rgba(18,18,20,.58); color:#fff;
+  border-color: rgba(255,255,255,.16);
+  box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+.ap-btn{
+  width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: inherit; cursor: pointer; flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.ap-btn svg{ width: 20px; height: 20px; }
+.ap-btn:hover{ background: rgba(0,0,0,.08); }
+.ap-pill[data-theme="dark"] .ap-btn:hover{ background: rgba(255,255,255,.14); }
+.ap-btn:focus-visible{ outline: 2px solid currentColor; outline-offset: 1px; }
+
+/* the − and + buttons slide open when scrolling starts */
+.ap-extra{
+  display: flex; align-items: center; gap: 2px; overflow: hidden;
+  max-width: 0; opacity: 0; transition: max-width .25s ease, opacity .2s ease;
+}
+.ap-pill.is-active .ap-extra{ max-width: 100px; opacity: 1; }
+
+@media (max-width: 600px){
+  .ap-pill{ left: 12px; padding: 4px 6px; }
+  .ap-btn{ width: 36px; height: 36px; }
+}
+@media (prefers-reduced-motion: reduce){
+  .ap-pill, .ap-extra{ transition: none; }
+}
