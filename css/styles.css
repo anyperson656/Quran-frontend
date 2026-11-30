@@ -1266,3 +1266,74 @@ html[data-arabic-weight="bold"] .translation-row__arabic{ font-weight: 700 !impo
 @media (prefers-reduced-motion: reduce){
   .ap-pill, .ap-extra{ transition: none; }
 }
+
+
+/* =========================================================
+   COPY BUTTONS
+   One fixed colour for both themes: change --cp-color to restyle.
+   ========================================================= */
+.cp-btn{
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+/* no round border, a bit bigger; the icon keeps the same two-tone colours in both themes */
+.cp-btn.ayah-action{
+  width: 38px; height: 38px; border: 0; border-radius: 8px; background: transparent;
+}
+.cp-btn.ayah-action:hover, .cp-btn--tafsir:hover{ border-color: transparent; background: rgba(128,128,128,.16); }
+.cp-btn svg{
+  width: 22px; height: 22px;
+  filter: drop-shadow(0 0 1px rgba(0,0,0,.45)); /* keeps the white page visible on light backgrounds */
+}
+.cp-btn.is-copied svg{ animation: cp-pop .35s ease; }
+@keyframes cp-pop{ 0%{ transform: scale(1); } 40%{ transform: scale(1.25); } 100%{ transform: scale(1); } }
+@media (prefers-reduced-motion: reduce){ .cp-btn.is-copied svg{ animation: none; } }
+
+/* Tafsir box: button sits in the top-right corner of the bordered bar */
+.cp-host{ position: relative; }
+.cp-btn--tafsir{
+  position: absolute; top: .4rem; right: .6rem; z-index: 2;
+  width: 38px; height: 38px; padding: 0; border: 0; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; cursor: pointer;
+  transition: opacity .25s ease, background .15s ease;
+}
+.translation-row:not(.is-tafsir-open) .cp-btn--tafsir{ opacity: 0; pointer-events: none; }
+.cp-host .tafsir-panel__body{ padding-top: 3rem; } /* room for the button */
+
+/* Glass popup: Arabic / Translation (long-press, translation ayahs only) */
+.cp-pop{
+  position: fixed; z-index: 75; min-width: 176px; padding: 8px; border-radius: 16px;
+  display: flex; flex-direction: column; gap: 2px;
+  backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+.cp-opt{
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px;
+  border: 0; border-radius: 12px; background: transparent; color: var(--ink);
+  font: 600 .92rem var(--sans, inherit); text-align: left; cursor: pointer;
+}
+.cp-opt:hover{ background: rgba(255,255,255,.22); }
+[data-theme="dark"] .cp-opt:hover{ background: rgba(255,255,255,.08); }
+.cp-opt__box{
+  width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+  border: 2px solid currentColor; display: inline-flex; align-items: center; justify-content: center;
+  opacity: .8;
+}
+.cp-opt[aria-checked="true"] .cp-opt__box{ opacity: 1; }
+.cp-opt[aria-checked="true"] .cp-opt__box::after{
+  content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor;
+}
+/* Tafsir copy button only: light icon in dark mode for visibility */
+[data-theme="dark"] .cp-btn--tafsir,
+[data-theme="dark"] .cp-btn--tafsir svg,
+[data-theme="dark"] .cp-btn--tafsir path,
+[data-theme="dark"] .cp-btn--tafsir rect,
+[data-theme="dark"] .cp-btn--tafsir g {
+  color: #f5f5f5;
+  fill: #f5f5f5;
+  stroke: #f5f5f5;
+}
+
+[data-theme="dark"] .cp-btn--tafsir svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .65));
+}

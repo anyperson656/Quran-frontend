@@ -4650,6 +4650,241 @@ qmWireGlobals();
 
 
 /* =====================================================
+   COPY BUTTONS (self-contained)
+   - Normal Quran (surah + parah): copies the ayah's Arabic
+   - Quran with Translation: copies Arabic + translation
+     (long-press the button to choose Arabic / Translation)
+   - Tafsir box: copies only the tafsir text
+   Buttons are added by watching the page, so none of the
+   existing render / click code is touched.
+   ===================================================== */
+(function initCopyButtons() {
+  const appEl = document.getElementById("app");
+  if (!appEl) return;
+
+  const COPY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="12" height="12" rx="3.2" fill="currentColor" opacity=".45"/><rect x="9" y="9" width="12" height="12" rx="3.2" fill="currentColor"/></svg>`;
+  const LONG_PRESS_MS = 450;
+
+  // Which parts the translation-ayah copy button copies (default: both)
+  const parts = { arabic: true, translation: true };
+
+  /* ---------- text helpers ---------- */
+  const cleanText = (s) => String(s || "").replace(/[ \t]+/g, " ").trim();
+
+  function arabicOfNormal(ayahEl) {
+    const p = ayahEl && ayahEl.querySelector(".ayah__arabic");
+    return p ? cleanText(p.textContent) : "";
+  }
+  function arabicOfTranslation(row) {
+    const el = row && row.querySelector(".translation-row__arabic");
+    return el ? cleanText(el.textContent) : "";
+  }
+  function translationOf(row) {
+    const el = row && row.querySelector(".translation-row__text");
+    if (!el) return "";
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll(".tafsir-trigger, .tafsir-panel, .cp-btn").forEach((n) => n.remove());
+    return cleanText(clone.textContent);
+  }
+  function tafsirOf(panel) {
+    const el = panel && panel.querySelector(".tafsir-panel__text");
+    if (!el) return "";
+    return String(el.innerText || el.textContent || "").trim();
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* fall through to the legacy path */ }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  function say(message, type) {
+    if (typeof toast === "function") toast(message, type || "success");
+  }
+
+  function flash(btn) {
+    btn.classList.add("is-copied");
+    setTimeout(() => btn.classList.remove("is-copied"), 1200);
+  }
+
+  /* ---------- add the buttons ---------- */
+  function makeBtn(kind, label, cls) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `${cls} cp-btn`;
+    b.dataset.cp = kind;
+    b.setAttribute("aria-label", label);
+    b.title = label;
+    b.innerHTML = COPY_ICON;
+    return b;
+  }
+
+  function enhance() {
+    // Normal Quran (surahs + parahs): left of the bookmark button
+    document.querySelectorAll(".ayah__actions:not([data-cp-done])").forEach((box) => {
+      box.dataset.cpDone = "1";
+      box.insertBefore(makeBtn("plain", "Copy ayah", "ayah-action"), box.firstChild);
+    });
+    // Quran with Translation: right of the ayah number
+    document.querySelectorAll(".translation-row__meta:not([data-cp-done])").forEach((meta) => {
+      meta.dataset.cpDone = "1";
+      const btn = makeBtn("trans", "Copy ayah (press and hold for options)", "ayah-action");
+      const badge = meta.querySelector(".ayah-badge");
+      if (badge) badge.after(btn); else meta.appendChild(btn);
+    });
+    // Tafsir box: top-right corner (placed outside .tafsir-panel__body, which the app re-renders)
+    document.querySelectorAll(".tafsir-panel__inner:not([data-cp-done])").forEach((inner) => {
+      inner.dataset.cpDone = "1";
+      inner.classList.add("cp-host");
+      inner.insertBefore(makeBtn("tafsir", "Copy tafsir", "cp-btn--tafsir"), inner.firstChild);
+    });
+  }
+
+  let queued = false;
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; enhance(); });
+  }
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      if (t && t.closest && t.closest("#player-bar")) continue; // ignore the audio bar's updates
+      schedule();
+      break;
+    }
+  }).observe(appEl, { childList: true, subtree: true });
+  enhance();
+
+  /* ---------- long-press popup (translation ayahs only) ---------- */
+  let popOpenedAt = 0;
+  let popCleanup = null;
+
+  function closePop() {
+    if (popCleanup) { popCleanup(); popCleanup = null; }
+    document.querySelectorAll(".cp-pop").forEach((el) => el.remove());
+  }
+
+  function openPop(btn) {
+    closePop();
+    const pop = document.createElement("div");
+    pop.className = "cp-pop glass";
+    pop.setAttribute("role", "group");
+    pop.setAttribute("aria-label", "Choose what to copy");
+    const opt = (key, label) => `
+      <button type="button" class="cp-opt" role="checkbox" aria-checked="${parts[key]}" data-part="${key}">
+        <span class="cp-opt__box" aria-hidden="true"></span><span>${label}</span>
+      </button>`;
+    pop.innerHTML = opt("arabic", "Arabic") + opt("translation", "Translation");
+    document.body.appendChild(pop);
+
+    const r = btn.getBoundingClientRect();
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + "px";
+    const above = r.top - h - 8;
+    pop.style.top = (above >= 8 ? above : r.bottom + 8) + "px";
+    popOpenedAt = Date.now();
+
+    pop.addEventListener("click", (e) => {
+      const o = e.target.closest(".cp-opt");
+      if (!o) return;
+      e.stopPropagation();
+      const key = o.dataset.part;
+      const other = key === "arabic" ? "translation" : "arabic";
+      if (parts[key] && !parts[other]) return; // keep at least one ticked
+      parts[key] = !parts[key];
+      pop.querySelectorAll(".cp-opt").forEach((el) => el.setAttribute("aria-checked", String(parts[el.dataset.part])));
+    });
+
+    const onDoc = (e) => {
+      if (e.target.closest(".cp-pop")) return;
+      if (Date.now() - popOpenedAt < 700) return; // the release of the long-press itself
+      closePop();
+    };
+    const onKey = (e) => { if (e.key === "Escape") closePop(); };
+    const onScroll = () => closePop();
+    document.addEventListener("click", onDoc, true);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    popCleanup = () => {
+      document.removeEventListener("click", onDoc, true);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }
+
+  let lpTimer = 0, lpFired = false, lpX = 0, lpY = 0;
+  const cancelLp = () => { clearTimeout(lpTimer); lpTimer = 0; };
+
+  document.addEventListener("pointerdown", (e) => {
+    const btn = e.target.closest('.cp-btn[data-cp="trans"]'); // never the tafsir button
+    if (!btn) return;
+    lpFired = false; lpX = e.clientX; lpY = e.clientY;
+    cancelLp();
+    lpTimer = setTimeout(() => { lpFired = true; lpTimer = 0; openPop(btn); }, LONG_PRESS_MS);
+  }, true);
+  document.addEventListener("pointermove", (e) => {
+    if (lpTimer && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) cancelLp();
+  }, true);
+  document.addEventListener("pointerup", cancelLp, true);
+  document.addEventListener("pointercancel", cancelLp, true);
+  document.addEventListener("scroll", cancelLp, true);
+  document.addEventListener("contextmenu", (e) => {
+    if (e.target.closest(".cp-btn")) e.preventDefault(); // no long-press menu / text selection
+  }, true);
+
+  /* ---------- the click itself ---------- */
+  document.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".cp-btn");
+    if (!btn) return;
+    // Capture phase + stopPropagation: the tafsir box closes when clicked, and the
+    // reader's own click handlers must not react to this button.
+    e.preventDefault();
+    e.stopPropagation();
+    if (lpFired) { lpFired = false; return; } // that press opened the popup; don't also copy
+
+    const kind = btn.dataset.cp;
+    let text = "", okMsg = "Copied";
+
+    if (kind === "plain") {
+      text = arabicOfNormal(btn.closest(".ayah"));
+      okMsg = "Ayah copied";
+    } else if (kind === "trans") {
+      const row = btn.closest(".translation-row");
+      const list = [];
+      if (parts.arabic) list.push(arabicOfTranslation(row));
+      if (parts.translation) list.push(translationOf(row));
+      text = list.filter(Boolean).join("\n\n");
+      okMsg = parts.arabic && parts.translation ? "Arabic + translation copied" : parts.arabic ? "Arabic copied" : "Translation copied";
+      closePop();
+    } else if (kind === "tafsir") {
+      text = tafsirOf(btn.closest(".tafsir-panel"));
+      if (!text) { say("Tafsir isn't loaded yet", "info"); return; }
+      okMsg = "Tafsir copied";
+    }
+
+    if (!text) { say("Nothing to copy", "info"); return; }
+    if (await copyText(text)) { flash(btn); say(okMsg, "success"); }
+    else say("Couldn't copy. Please select the text manually.", "error");
+  }, true);
+})();
+
+
+/* =====================================================
    BOOT
    ===================================================== */
 
