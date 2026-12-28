@@ -47,15 +47,50 @@ const app = document.getElementById("app");
 /* =====================================================
    DATA LOADING
    ===================================================== */
+// Remove the Bismillah from the start of ayah 1 (the app shows it once as a banner instead).
+function stripLeadingBismillah(text) {
+  const parts = String(text).split(" ");
+  const base = (parts[0] || "").replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "");
+  return base === "بسم" && parts.length > 4 ? parts.slice(4).join(" ").trim() : text;
+}
+
+// Keep waqf signs (words with no letters) attached to the word before them.
+function mergeWaqfSigns(tokens) {
+  const out = [];
+  let lead = ""; // a sign at the very start of an ayah (like the hizb sign) joins the first word
+  tokens.forEach((t) => {
+    if (!/[\u0621-\u064A\u0671-\u06D3]/.test(t)) {
+      if (out.length) out[out.length - 1] += " " + t;
+      else lead = lead ? lead + " " + t : t;
+    } else {
+      out.push(lead ? lead + " " + t : t);
+      lead = "";
+    }
+  });
+  return out;
+}
+
+// The "ع" sign for an ayah where a ruku ends (data comes from js/data/rukus.json).
+function rukuMarkHtml(surah, ayah) {
+  const list = (state.rukus && state.rukus[String(surah)]) || [];
+  return list.includes(Number(ayah)) ? '<span class="ruku-mark" title="Ruku">ع</span>' : "";
+}
+
 async function loadData() {
-  const [surahs, quran, audio] = await Promise.all([
+  const [surahs, quran, audio, rukus] = await Promise.all([
     fetch("js/data/surahs.json").then((r) => r.json()),
     fetch("js/data/quran.json").then((r) => r.json()),
     fetch("js/data/audio.json").then((r) => r.json()),
+    fetch("js/data/rukus.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
   ]);
+  Object.keys(quran).forEach((k) => {
+    if (k === "1" || k === "9" || !quran[k][0]) return;
+    quran[k][0].text = stripLeadingBismillah(quran[k][0].text);
+  });
   state.surahs = surahs;
   state.quran = quran;
   state.audio = audio;
+  state.rukus = rukus;
 }
 
 async function loadUserState() {
@@ -233,6 +268,7 @@ function parseHash() {
   if (name === "direction") return { name: "direction" };
   if (name === "settings") return { name: "settings" };
   if (name === "account") return { name: "account" };
+  if (name === "rules") return { name: "rules" };
   return { name: "home" };
 }
 
@@ -330,7 +366,7 @@ function renderShell() {
       <a href="#/" class="brand"><span class="brand__mark">☾</span> Quran</a>
       <nav class="main-nav" id="main-nav">
         <a href="#/" data-route="home">Home</a>
-        <a href="#/" data-route="surahs">Surahs</a>
+        <a href="#/translation" data-route="translation">Translated Quran</a>
         <a href="#/bookmarks" data-route="bookmarks">Bookmarks</a>
         <a href="#/direction" data-route="direction">Direction & Prayers</a>
         <a href="#/settings" data-route="settings">Settings</a>
@@ -595,11 +631,9 @@ function renderHome() {
       <p class="hero__subtitle">${t("home.subtitle", "Read, listen, and continue your journey through the Qur'an.")}</p>
        <div class="hero__actions">
   <button class="btn btn--primary" id="cta-browse">${isPara ? t("home.browseParahs", "Browse Parahs (Juz)") : t("home.browseSurahs", "Browse Surahs")}</button>
-  <button class="btn btn--ghost btn--glass-white" id="cta-bookmarks-home">${t("home.bookmarks", "Bookmarks")}</button>
+  <button class="btn btn--ghost" id="cta-bookmarks-home">${t("home.bookmarks", "Bookmarks")}</button>
 </div>
-<div class="hero__actions-full" style="margin-top: 12px; width: 100%;">
- <a href="#/translation" class="translation-gold-btn" id="cta-translation" style="width: 40%; text-align: center; display: block; box-sizing: border-box;">Qur'an with Translation</a>
-</div>
+${homeTransCard()}
       <div class="stat-row">
         <div><strong>${isPara ? totalParahs : totalSurahs}</strong> ${isPara ? t("home.totalParahs", "Total Parahs") : t("home.totalSurahs", "Total Surahs")}</div>
         <div><strong>Maher Al-Muaiqly</strong> ${t("home.reciter", "Reciter")}</div>
@@ -628,7 +662,7 @@ function renderHome() {
         </div>
         <div class="trans-toggle-wrap" style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.75rem;">
           <div class="qm-toggle-row">
-            <a href="#/quran/1" class="qm-entry-btn" id="qm-entry-btn" aria-label="Open Quran word-by-word reader">${QM_REHAL_ICON}<span>Quran</span></a>
+
             <button id="browse-mode-toggle" class="btn btn--accent">${toggleBtnText}</button>
           </div>
           <div class="search-box">
@@ -710,7 +744,7 @@ function renderSurahGrid(list) {
   if (!grid) return;
 
   if (!list.length) {
-    grid.innerHTML = `<div class="empty-state"><div class="empty-state__icon">${ICONS.search}</div>3>No surahs found</h3><p>Try a different name or number.</p></div>`;
+    grid.innerHTML = `<div class="empty-state"><div class="empty-state__icon">☾</div><h3>No surahs found</h3><p>Try a different name or number.</p></div>`;
     return;
   }
 
@@ -803,7 +837,7 @@ function renderParaGrid() {
       );
 
   if (filtered.length === 0) {
-    grid.innerHTML = `<div class="empty-state"><div class="empty-state__icon">${ICONS.search}</div><h3>No parahs found</h3><p>Try a different number or name.</p></div>`;
+    grid.innerHTML = `<div class="empty-state"><div class="empty-state__icon">☾</div><h3>No parahs found</h3><p>Try a different name or number.</p></div>`;
     return;
   }
 
@@ -985,7 +1019,7 @@ function renderReader(number, jumpToAyah) {
       <div class="ayah" data-ayah="${a.number}" id="ayah-${a.number}">
         <span class="ayah__number">${a.number}</span>
         <div class="ayah__main">
-          <p class="ayah__arabic">${a.text}</p>
+          <p class="ayah__arabic">${a.text}${rukuMarkHtml(number, a.number)}</p>
           <div class="ayah__actions">
             <button class="ayah-action ${isBookmarked(number, a.number) ? 'is-active' : ''}" data-action="bookmark" data-ayah="${a.number}" 
              aria-label="${isBookmarked(number, a.number) ? 'Remove bookmark' : 'Bookmark this ayah'}" 
@@ -1225,7 +1259,7 @@ function renderParaReader(number) {
       <div class="ayah" data-surah="${s}" data-ayah="${a.number}" id="ayah-${s}-${a.number}">
         <span class="ayah__number">${a.number}</span>
         <div class="ayah__main">
-          <p class="ayah__arabic">${a.text}</p>
+          <p class="ayah__arabic">${a.text}${rukuMarkHtml(s, a.number)}</p>
           <div class="ayah__actions">
             <button class="ayah-action ${marked ? "is-active" : ""}" data-action="bookmark" data-surah="${s}" data-ayah="${a.number}"
               aria-label="${marked ? "Remove bookmark" : "Bookmark this ayah"}" aria-pressed="${marked}">
@@ -1528,6 +1562,111 @@ function toggleTranslationBookmark(item) {
     window.store.saveState();
   }
 }
+
+/* =====================================================
+   BOOKMARK CUSTOM NAMES
+   Only the NAME can be changed here. The saved date and the bookmark itself are never touched.
+   Names are kept in this browser (works signed in or not). Same cookie rule as bookmarks:
+   a guest who has not accepted cookies keeps names for this visit only.
+   ===================================================== */
+const BM_NAMES_KEY = "quran.bookmarkNames";
+let bmNamesMemory = {};
+
+function bmNamesScope() {
+  const u = state.user;
+  return u ? `user:${u.id || u.email || u.name || "account"}` : "guest";
+}
+
+function bmNamesCanPersist() {
+  try { return !!state.user || !!store.consentGiven(); } catch (e) { return false; }
+}
+
+function bmNamesRead() {
+  if (!bmNamesCanPersist()) return bmNamesMemory;
+  try {
+    const all = JSON.parse(localStorage.getItem(BM_NAMES_KEY) || "{}") || {};
+    return all[bmNamesScope()] || {};
+  } catch (e) {
+    return bmNamesMemory;
+  }
+}
+
+function bmNamesWrite(map) {
+  bmNamesMemory = map;
+  if (!bmNamesCanPersist()) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(BM_NAMES_KEY) || "{}") || {};
+    all[bmNamesScope()] = map;
+    localStorage.setItem(BM_NAMES_KEY, JSON.stringify(all));
+  } catch (e) { /* storage blocked or full: the name stays for this visit only */ }
+}
+
+// A saved name only counts while it belongs to the same bookmark (same saved date).
+function bmGetCustomName(key, createdAt) {
+  const rec = bmNamesRead()[key];
+  if (!rec || !rec.name) return "";
+  return String(rec.createdAt) === String(createdAt) ? rec.name : "";
+}
+
+function bmSetCustomName(key, name, createdAt) {
+  const map = { ...bmNamesRead() };
+  if (name) map[key] = { name, createdAt: String(createdAt) };
+  else delete map[key];
+  bmNamesWrite(map);
+}
+
+function bmIcon(kind) {
+  const a = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+  if (kind === "check") return `<svg ${a}><polyline points="20 6 9 17 4 12"/></svg>`;
+  if (kind === "x") return `<svg ${a}><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>`;
+  return `<svg ${a}><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>`;
+}
+
+// The name line of a bookmark row: the name (custom or default) plus the pencil.
+// The pencil is tied to the last word so it never drops onto a line of its own.
+function bmTitleHtml(b, defaultTitle) {
+  const key = `${b.type}:${b.openKey}`;
+  const shown = bmGetCustomName(key, b.createdAt) || defaultTitle;
+  const cut = shown.lastIndexOf(" ") + 1;
+  const tailText = shown.length - cut <= 16 ? shown.slice(cut) : "";
+  const headText = shown.slice(0, shown.length - tailText.length);
+  const pencil = `<button type="button" class="bookmark-row__edit" data-bm-edit aria-label="Rename bookmark" title="Rename">${bmIcon("pencil")}</button>`;
+  return `<div class="bookmark-row__title" data-bm-key="${qmEsc(key)}" data-bm-created="${qmEsc(b.createdAt)}" data-bm-default="${qmEsc(defaultTitle)}"><span class="bookmark-row__name">${qmEsc(headText)}<span class="bookmark-row__tail">${qmEsc(tailText)}${pencil}</span></span></div>`;
+}
+
+// Pencil clicked: swap the name for a small edit box (Enter or tick saves, Esc or cross cancels).
+function bmStartRename(titleEl) {
+  if (!titleEl || titleEl.querySelector("input")) return;
+  const key = titleEl.dataset.bmKey;
+  const created = titleEl.dataset.bmCreated;
+  const fallback = titleEl.dataset.bmDefault || "";
+  const nameEl = titleEl.querySelector(".bookmark-row__name");
+  const shown = nameEl ? nameEl.textContent : fallback;
+
+  const row = titleEl.closest(".bookmark-row");
+  if (row) row.classList.add("is-renaming"); // hides Open/trash while typing so the box has room
+  titleEl.innerHTML = `<form class="bookmark-row__form" autocomplete="off">
+      <input class="bookmark-row__input" type="text" maxlength="60" value="${qmEsc(shown)}" placeholder="${qmEsc(fallback)}" aria-label="Bookmark name">
+      <button type="submit" class="bookmark-row__edit" aria-label="Save name" title="Save">${bmIcon("check")}</button>
+      <button type="button" class="bookmark-row__edit" data-bm-cancel aria-label="Cancel" title="Cancel">${bmIcon("x")}</button>
+    </form>`;
+
+  const form = titleEl.querySelector("form");
+  const input = titleEl.querySelector("input");
+  input.focus();
+  input.select();
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = input.value.replace(/\s+/g, " ").trim();
+    // An empty box (or the original name) puts the default name back.
+    bmSetCustomName(key, name && name !== fallback ? name : "", created);
+    renderBookmarks();
+  });
+  titleEl.querySelector("[data-bm-cancel]").addEventListener("click", () => renderBookmarks());
+  input.addEventListener("keydown", (e) => { if (e.key === "Escape") renderBookmarks(); });
+}
+
 /* =====================================================
    RENDER: BOOKMARKS
    ===================================================== */
@@ -1607,7 +1746,7 @@ function renderBookmarks() {
           <div class="bookmark-row bookmark-row--qm">
             <span class="bookmark-row__num">${b.surahNumber}</span>
             <div class="bookmark-row__body">
-              <div class="bookmark-row__title">${qmEsc(b.titleText)}</div>
+              ${bmTitleHtml(b, b.titleText)}
               <div class="bookmark-row__date">Saved ${new Date(b.createdAt).toLocaleDateString()}</div>
             </div>
             <div class="bookmark-row__actions">
@@ -1622,7 +1761,7 @@ function renderBookmarks() {
           <div class="bookmark-row">
             <span class="bookmark-row__num">${b.parahNumber || b.surahNumber}</span>
             <div class="bookmark-row__body">
-              <div class="bookmark-row__title">${b.parahNumber ? `Parah ${b.parahNumber} • ${b.surahName} - Ayah ${b.ayahNumber}` : `${b.surahName} — Ayah ${b.ayahNumber}`}</div>
+              ${bmTitleHtml(b, b.parahNumber ? `Parah ${b.parahNumber} • ${b.surahName} - Ayah ${b.ayahNumber}` : `${b.surahName} — Ayah ${b.ayahNumber}`)}
               <div class="bookmark-row__date">Saved ${new Date(b.createdAt).toLocaleDateString()}</div>
             </div>
             <div class="bookmark-row__actions">
@@ -1636,7 +1775,7 @@ function renderBookmarks() {
           <div class="bookmark-row bookmark-row--translation">
             <span class="bookmark-row__num">${b.surahNumber}</span>
             <div class="bookmark-row__body">
-              <div class="bookmark-row__title">${b.titleText}</div>
+              ${bmTitleHtml(b, b.titleText)}
               <div class="bookmark-row__date">Saved ${new Date(b.createdAt).toLocaleDateString()}</div>
             </div>
             <div class="bookmark-row__actions">
@@ -1706,6 +1845,10 @@ function renderBookmarks() {
         }
         renderBookmarks();
       });
+    });
+    // Pencil (rename) buttons
+    unifiedList.querySelectorAll("[data-bm-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => bmStartRename(btn.closest(".bookmark-row__title")));
     });
   }
 }
@@ -1943,7 +2086,7 @@ function openArabicFontModal() {
     <div class="modal reciter-modal" role="dialog" aria-label="Choose Arabic font">
       <button class="icon-btn modal-close" id="font-close" aria-label="Close">${ICONS.close}</button>
       <h2>Arabic Font</h2>
-      <p class="modal-sub">Applies to the Quran and Quran with Translation.</p>
+      <p class="modal-sub">Applies to the Quran.</p>
       <div class="reciter-list">
         ${ARABIC_FONTS.map((f) => `
           <button type="button" class="reciter-option ${f.id === activeId ? "is-active" : ""}" data-font="${f.id}" aria-pressed="${f.id === activeId}">
@@ -2428,6 +2571,9 @@ async function renderTranslationReader(mode = "surah", id = 1) {
       </div>` : ""}
   `;
 
+ // Keep the recitation bar when moving to another surah while audio is playing
+  if (mode === "surah" && window.__transShowBar) window.__transShowBar();
+
     // Moving to another surah stays under /translation/surah/, so stop any running recitation first
   const footerNavEl = document.getElementById("translation-footer-nav");
   if (footerNavEl) {
@@ -2578,23 +2724,9 @@ if (translationContentEl && !translationContentEl.dataset.hasListener) {
       }
       translationAudio.onended = null;
 
-      // Show bottom player bar
-     const barEl = document.getElementById("player-bar");
-if (barEl) {
-  barEl.hidden = false;
-  barEl.style.display = "";
-  barEl.classList.remove("is-hidden", "hidden");
-  barEl.classList.add("is-visible");
-}
-
-      const surahTitleEl = document.getElementById("player-surah");
-      const toggleBtn = document.getElementById("player-toggle");
-      const currentEl = document.getElementById("player-current");
-      const durationEl = document.getElementById("player-duration");
-      const seekEl = document.getElementById("player-seek");
-      const volumeEl = document.getElementById("player-volume");
-      const prevBtn = document.getElementById("player-prev");
-      const nextBtn = document.getElementById("player-next");
+      // Bottom player bar. Kept in a function so it can be rebuilt after a page change.
+      let surahTitleEl, toggleBtn, currentEl, durationEl, seekEl, volumeEl, prevBtn, nextBtn;
+      let barTitle = "";
 
       const formatTime = (secs) => {
         if (isNaN(secs)) return "0:00";
@@ -2603,50 +2735,20 @@ if (barEl) {
         return `${m}:${s < 10 ? '0' : ''}${s}`;
       };
 
-      // 1. Fix Volume Slider
-      if (volumeEl) {
-        volumeEl.value = translationAudio.volume;
-        volumeEl.oninput = (e) => {
-          translationAudio.volume = Number(e.target.value);
-        };
-      }
-
-     // 2. Fix Play/Pause Button State Icon with properly proportioned size
       const updatePlayButtonState = () => {
         if (!toggleBtn) return;
-        
-        toggleBtn.style.width = "44px";
-        toggleBtn.style.height = "44px";
-        toggleBtn.style.borderRadius = "50%";
-        toggleBtn.style.display = "flex";
-        toggleBtn.style.alignItems = "center";
-        toggleBtn.style.justifyContent = "center";
-        toggleBtn.style.border = "none";
-        toggleBtn.style.cursor = "pointer";
-        toggleBtn.style.flexShrink = "0";
-
-        if (translationAudio.paused) {
-          toggleBtn.innerHTML = window.ICONS ? window.ICONS.play : '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-        } else {
-          toggleBtn.innerHTML = window.ICONS ? window.ICONS.pause : '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
-        }
+        Object.assign(toggleBtn.style, {
+          width: "44px", height: "44px", borderRadius: "50%", display: "flex",
+          alignItems: "center", justifyContent: "center", border: "none",
+          cursor: "pointer", flexShrink: "0",
+        });
+        toggleBtn.innerHTML = translationAudio.paused ? ICONS.play : ICONS.pause;
+        const icon = toggleBtn.querySelector("svg");
+        if (icon) { icon.setAttribute("width", "14"); icon.setAttribute("height", "14"); }
       };
 
-      translationAudio.onplay = updatePlayButtonState;
-      translationAudio.onpause = updatePlayButtonState;
-
-      if (toggleBtn) {
-        toggleBtn.onclick = () => {
-          if (translationAudio.paused) {
-            translationAudio.play();
-          } else {
-            translationAudio.pause();
-          }
-        };
-      }
-
-      // Live timeline listener
-      translationAudio.ontimeupdate = () => {
+      const updateTimeline = () => {
+        if (surahTitleEl && barTitle) surahTitleEl.textContent = barTitle;
         if (currentEl) currentEl.textContent = formatTime(translationAudio.currentTime);
         if (durationEl && translationAudio.duration) {
           durationEl.textContent = formatTime(translationAudio.duration);
@@ -2655,14 +2757,57 @@ if (barEl) {
         updatePlayButtonState();
       };
 
-      // Seek bar binding
-      if (seekEl) {
-        seekEl.oninput = (e) => {
-          if (translationAudio.duration) {
-            translationAudio.currentTime = (Number(e.target.value) / 100) * translationAudio.duration;
-          }
-        };
-      }
+      const bindBar = () => {
+        const barEl = document.getElementById("player-bar");
+        if (barEl) {
+          barEl.hidden = false;
+          barEl.style.display = "";
+          barEl.classList.remove("is-hidden", "hidden");
+          barEl.classList.add("is-visible");
+        }
+        surahTitleEl = document.getElementById("player-surah");
+        toggleBtn = document.getElementById("player-toggle");
+        currentEl = document.getElementById("player-current");
+        durationEl = document.getElementById("player-duration");
+        seekEl = document.getElementById("player-seek");
+        volumeEl = document.getElementById("player-volume");
+        prevBtn = document.getElementById("player-prev");
+        nextBtn = document.getElementById("player-next");
+        // Put the surah name back before the screen redraws, so it never blinks
+        if (surahTitleEl) {
+          const titleEl = surahTitleEl;
+          new MutationObserver(() => {
+            if (window.currentAudioSession === session && titleEl.textContent !== barTitle) {
+              titleEl.textContent = barTitle;
+            }
+          }).observe(titleEl, { childList: true });
+        }
+
+        if (surahTitleEl && barTitle) surahTitleEl.textContent = barTitle;
+        if (volumeEl) {
+          volumeEl.value = translationAudio.volume;
+          volumeEl.oninput = (e) => { translationAudio.volume = Number(e.target.value); };
+        }
+        if (toggleBtn) {
+          toggleBtn.onclick = () => {
+            if (translationAudio.paused) translationAudio.play();
+            else translationAudio.pause();
+          };
+        }
+        if (seekEl) {
+          seekEl.oninput = (e) => {
+            if (translationAudio.duration) {
+              translationAudio.currentTime = (Number(e.target.value) / 100) * translationAudio.duration;
+            }
+          };
+        }
+        updateTimeline();
+      };
+
+      translationAudio.onplay = updatePlayButtonState;
+      translationAudio.onpause = updatePlayButtonState;
+      translationAudio.ontimeupdate = updateTimeline;
+      bindBar();
 
       const getAudioUrl = (s, a) => getAyahAudioUrl(s, a);
 
@@ -2683,7 +2828,8 @@ if (barEl) {
         if (window.currentAudioSession !== session) return; // stale or stopped
         const url = step === "urdu" ? getUrduUrl(curSurah, curAyah) : getAudioUrl(curSurah, curAyah);
         const sMeta = (state.surahs || []).find((s) => Number(s.number) === Number(curSurah));
-        if (surahTitleEl) surahTitleEl.textContent = `${curSurah}. ${sMeta ? sMeta.name : `Surah ${curSurah}`}${step === "urdu" ? " · Urdu" : ""}`;
+        barTitle = `${curSurah}. ${sMeta ? sMeta.name : `Surah ${curSurah}`}${step === "urdu" ? " · Urdu" : ""}`;
+        if (surahTitleEl) surahTitleEl.textContent = barTitle;
         translationAudio.src = url;
         translationAudio.play().catch((err) => console.log("Audio error:", err));
       };
@@ -2700,6 +2846,14 @@ if (barEl) {
         if (!continuous) return;
         const max = (state.quran && state.quran[String(curSurah)]) ? state.quran[String(curSurah)].length : 7;
         if (curAyah + 1 > max) {
+          // "Autoplay next surah" (Settings), for Play Surah on a surah page
+          if (mode === "surah" && store.getAutoplay() && curSurah < 114) {
+            const page = parseHash();
+            const follow = page.name === "translation" && page.mode === "surah" && page.number === curSurah;
+            startAyah(curSurah + 1, 1);
+            if (follow) navigate(`/translation/surah/${curSurah}`);
+            return;
+          }
           window.activeSurahSession = null;
           return;
         }
@@ -2726,6 +2880,7 @@ if (barEl) {
       window.activeSurahSession = continuous ? session : null;
       startAyah(surahNumber, ayahNumber);
 
+      const bindSkip = () => {
       if (!continuous) {
         // Single-ayah mode: Previous / Next move one ayah
         if (prevBtn) {
@@ -2757,6 +2912,15 @@ if (barEl) {
           };
         }
       }
+
+      };
+      bindSkip();
+      // Called after another surah page loads, while this recitation is still going
+      window.__transShowBar = () => {
+        if (window.currentAudioSession !== session || translationAudio.ended) return;
+        bindBar();
+        bindSkip();
+      };
 
       // Close dropdown menu after selection
       const menu = optionBtn.closest(".audio-dropdown-menu");
@@ -2831,6 +2995,12 @@ window.addEventListener('popstate', handleSurahExit);
       }))
     };
   }
+  if (data && data.ayahs) {
+    data.ayahs.forEach((a) => {
+      const local = (state.quran[String(a.surahNumber)] || [])[Number(a.ayahNumber) - 1];
+      if (local && local.number === Number(a.ayahNumber)) a.arabicText = local.text;
+    });
+  }
     const contentEl = document.getElementById("translation-content");
     if (!data || !data.ayahs || !data.ayahs.length) {
       contentEl.innerHTML = `<div class="empty-state">No translation data available.</div>`;
@@ -2842,7 +3012,7 @@ window.addEventListener('popstate', handleSurahExit);
         const isBookmarked = (state.translationBookmarks || []).some(
       (b) => Number(b.surahNumber) === Number(ayah.surahNumber) && Number(b.ayahNumber) === Number(ayah.ayahNumber)
     );
-        return `
+        return `${ayah.ayahNumber === 1 && ayah.surahNumber !== 1 && ayah.surahNumber !== 9 ? `<p class="bismillah">${QM_BISMILLAH}</p>` : ""}
           <div class="translation-row" id="trans-ayah-${ayah.ayahNumber}" data-surah="${ayah.surahNumber}" data-ayah="${ayah.ayahNumber}" style="border-bottom: 1px solid var(--border-color, rgba(128, 128, 128, 0.2)); padding: 1.5rem 1.25rem; background: transparent; box-shadow: none; margin: 0 0.5rem;">
         <!-- Top Meta: Only the Ayah Number Badge -->
         <div class="translation-row__meta">
@@ -2850,7 +3020,7 @@ window.addEventListener('popstate', handleSurahExit);
         </div>
 
         <!-- Middle: Arabic Text & Translation -->
-        <div class="translation-row__arabic" dir="rtl" style="font-family: 'Amiri Quran', 'Scheherazade New', 'KFGQPC Uthmanic Script HAFS', 'Uthmanic', serif; font-size: 2rem; line-height: 2.4; text-align: right;">${ayah.arabicText}</div>
+        <div class="translation-row__arabic" dir="rtl" style="font-family: 'Amiri Quran', 'Scheherazade New', 'KFGQPC Uthmanic Script HAFS', 'Uthmanic', serif; font-size: 2rem; line-height: 2.4; text-align: right;">${ayah.arabicText}${rukuMarkHtml(ayah.surahNumber, ayah.ayahNumber)}</div>
        <div class="translation-row__text" dir="${currentLang === "ur" ? "rtl" : "ltr"}">${ayah.translationText || ayah.translation || ayah.text || "(Translation) Verse text placeholder"}<button type="button" class="tafsir-trigger" aria-label="Show tafsir" title="Tafsir">${ICONS.tafsir}</button><div class="tafsir-panel" data-surah="${ayah.surahNumber}" data-ayah="${ayah.ayahNumber}"><div class="tafsir-panel__inner"><div class="tafsir-panel__body"></div></div></div></div>
         <!-- Bottom Meta: Bookmark & Audio Play Buttons -->
         <div class="translation-row__actions" style="display: flex; gap: 0.5rem; margin-top: 0.75rem;">
@@ -3250,7 +3420,7 @@ function wireCookieBanner() {
    ===================================================== */
 function renderView() {
   document.querySelectorAll("#main-nav a").forEach((a) => a.classList.remove("active"));
-  const routeToNav = { home: "home", surah: "surahs", bookmarks: "bookmarks", direction:"direction", settings: "settings" };
+  const routeToNav = { home: "home", surah: "home", "translation-home": "translation", translation: "translation", bookmarks: "bookmarks", direction:"direction", settings: "settings" };
   const active = document.querySelector(`#main-nav a[data-route="${routeToNav[state.route.name] || "home"}"]`);
   if (active) active.classList.add("active");
 
@@ -3264,6 +3434,7 @@ function renderView() {
    else if (state.route.name === "direction") renderDirection();
   else if (state.route.name === "settings") renderSettings();
   else if (state.route.name === "account") renderAccount();
+  else if (state.route.name === "rules") renderRulesPage();
 }
 
 function render() {
@@ -3852,7 +4023,7 @@ function renderTranslationGrid(mode, query) {
     const paraList = (state.paras && state.paras.length) ? state.paras : Array.from({ length: 30 }, (_, i) => ({ number: i + 1 }));
     const paras = paraList.filter((p) => !q || String(p.number) === q || (p.name || "").toLowerCase().includes(q));
     if (!paras.length) {
-      container.innerHTML = `<div class="empty-state"><div class="empty-state__icon">☾</div><h3>No parahs found</h3></div>`;
+      container.innerHTML = `<div class="empty-state"><div class="empty-state__icon">☾</div><h3>No parahs found</h3><p>Try a different name or number.</p></div>`;
       return;
     }
    
@@ -3904,7 +4075,15 @@ function renderTranslationGrid(mode, query) {
 
 // Word-by-word source (public Quran.com API). Change here if you ever host the data yourself.
 const QM_WBW_API = "https://api.quran.com/api/v4";
-const QM_WBW_LANG = "ur";          // language of the per-word translation line
+// Languages written right to left (so new ones display correctly)
+function qmDir(lang) {
+  return ["ur", "ar", "fa", "ps", "sd", "ug", "ckb", "dv", "he"].includes(lang) ? "rtl" : "ltr";
+}
+
+// Word-by-word uses the same language that is selected in Quran with Translation
+function qmLang() {
+  try { return (store.getLanguage && store.getLanguage()) || "en"; } catch (e) { return "en"; }
+}
 const QM_WBW_PER_PAGE = 50;        // API maximum per request
 const QM_BOOKMARK_KEY = "quran.qm_bookmarks";
 const QM_BISMILLAH = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
@@ -4073,14 +4252,15 @@ async function qmFetchJson(url) {
   return res.json();
 }
 
-function qmLoadSurah(number) {
-  if (qm.cache.has(number)) return Promise.resolve(qm.cache.get(number));
-  if (qm.pending.has(number)) return qm.pending.get(number);
+function qmLoadSurah(number, lang = qmLang()) {
+  const key = `${lang}:${number}`;
+  if (qm.cache.has(key)) return Promise.resolve(qm.cache.get(key));
+  if (qm.pending.has(key)) return qm.pending.get(key);
 
   const meta = state.surahs.find((s) => s.number === number);
   const pages = Math.max(1, Math.ceil((meta ? meta.ayahCount : 286) / QM_WBW_PER_PAGE));
   const urls = Array.from({ length: pages }, (_, i) =>
-    `${QM_WBW_API}/verses/by_chapter/${number}?language=${QM_WBW_LANG}&words=true&word_fields=text_uthmani,transliteration&per_page=${QM_WBW_PER_PAGE}&page=${i + 1}`
+    `${QM_WBW_API}/verses/by_chapter/${number}?language=${lang}&words=true&word_fields=text_uthmani,transliteration&per_page=${QM_WBW_PER_PAGE}&page=${i + 1}`
   );
 
   const p = Promise.all(urls.map(qmFetchJson))
@@ -4097,18 +4277,39 @@ function qmLoadSurah(number) {
               ur: (w.translation && w.translation.text) || "",
             }))
             .filter((w) => w.ar);
+            const localAyah = (state.quran[String(number)] || [])[n - 1];
+          if (localAyah && localAyah.number === n) {
+            const plain = String(localAyah.text).split(" ").filter(Boolean);
+            const pick = [plain, mergeWaqfSigns(plain)].find((arr) => arr.length === words.length);
+            if (pick) words.forEach((w, i) => { w.ar = pick[i]; });
+          }
           if (n && words.length) verses.push({ n, words });
         })
       );
       verses.sort((a, b) => a.n - b.n);
       if (!verses.length) throw new Error("No word data returned");
-      qm.cache.set(number, verses);
+      qm.cache.set(key, verses);
       return verses;
     })
-    .finally(() => qm.pending.delete(number));
+    .finally(() => qm.pending.delete(key));
 
-  qm.pending.set(number, p);
+  qm.pending.set(key, p);
   return p;
+}
+
+// The full ayah translation: the same source Quran with Translation reads from
+async function qmLoadTranslation(number, lang) {
+  try {
+    const data = await api.getSurahTranslation(number, lang);
+    const map = new Map();
+    ((data && data.ayahs) || []).forEach((a) => {
+      const text = a.translationText || a.translation || a.text;
+      if (text) map.set(Number(a.ayahNumber), String(text));
+    });
+    return map.size ? map : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 // Offline / API-failure fallback: Arabic words from the bundled quran.json (no transliteration or Urdu)
@@ -4119,7 +4320,8 @@ function qmLocalVerses(number) {
   }));
 }
 
-function qmWordsHtml(number, verses) {
+function qmWordsHtml(number, verses, translations, lang) {
+  const dir = qmDir(lang);
   const bm = qmGetSurahBookmark(number);
   return verses
     .map((v) => {
@@ -4127,11 +4329,13 @@ function qmWordsHtml(number, verses) {
         .map(
           (w) => `<span class="qm-word" data-ayah="${v.n}"><span class="qm-word__ar" lang="ar">${qmEsc(w.ar)}</span>${
             w.tr ? `<span class="qm-word__tr" dir="ltr">${qmEsc(w.tr)}</span>` : ""
-          }${w.ur ? `<span class="qm-word__ur" lang="ur" dir="rtl">${qmEsc(w.ur)}</span>` : ""}</span>`
+          }${w.ur ? `<span class="qm-word__ur" lang="${lang}" dir="${dir}">${qmEsc(w.ur)}</span>` : ""}</span>`
         )
         .join("");
       const marked = !!bm && Number(bm.ayahNumber) === v.n;
-      return `${words}<button type="button" class="qm-marker${marked ? " is-bookmarked" : ""}" id="qm-ayah-${v.n}" data-surah="${number}" data-ayah="${v.n}" aria-haspopup="menu" aria-label="Ayah ${v.n}${marked ? " (bookmarked)" : ""} — bookmark options"><span class="qm-marker__num">${qmArabicDigits(v.n)}</span></button>`;
+      const text = translations && translations.get(v.n);
+      const full = text ? `<div class="qm-trans" lang="${lang}" dir="${dir}">${qmEsc(text)}</div>` : "";
+      return `${words}<button type="button" class="qm-marker${marked ? " is-bookmarked" : ""}" id="qm-ayah-${v.n}" data-surah="${number}" data-ayah="${v.n}" aria-haspopup="menu" aria-label="Ayah ${v.n}${marked ? " (bookmarked)" : ""} — bookmark options"><span class="qm-marker__num">${qmArabicDigits(v.n)}</span></button>${rukuMarkHtml(number, v.n)}${full}`;
     })
     .join("");
 }
@@ -4143,7 +4347,7 @@ function renderQuranMode(number, jumpToAyah) {
 
   // Same surah already on screen (e.g. player.load() calls renderView): keep it, don't flash/re-fetch.
   const existing = document.getElementById("qm-reader");
-  if (existing && Number(existing.dataset.surah) === number) {
+  if (existing && Number(existing.dataset.surah) === number && existing.dataset.lang === qmLang()) {
     qmPatchBrand();
     return;
   }
@@ -4163,7 +4367,7 @@ function renderQuranMode(number, jumpToAyah) {
   try { loadGoogleFont("Noto+Nastaliq+Urdu"); } catch (e) { /* Urdu falls back to a system font */ }
 
   view.innerHTML = `
-    <div class="reader qm-reader text-size-${textSize}" id="qm-reader" data-surah="${number}">
+    <div class="reader qm-reader text-size-${textSize}" id="qm-reader" data-surah="${number}" data-lang="${qmLang()}">
       <div class="reader-topbar">
         <button class="btn btn--ghost btn--sm" id="qm-back">← Home</button>
         <div class="reader-topbar__actions">
@@ -4198,26 +4402,28 @@ function renderQuranMode(number, jumpToAyah) {
 async function qmFillWords(number, jumpToAyah, token) {
   let verses;
   let fallback = false;
+  const lang = qmLang();
+  const translationJob = qmLoadTranslation(number, lang);
   try {
-    verses = await qmLoadSurah(number);
+    verses = await qmLoadSurah(number, lang);
   } catch (e) {
     verses = qmLocalVerses(number);
     fallback = true;
   }
-
+  const translations = await translationJob;
   const reader = document.getElementById("qm-reader");
   const host = document.getElementById("qm-words");
   if (token !== qm.token || !reader || !host || Number(reader.dataset.surah) !== number) return; // user already moved on
 
-  host.innerHTML = qmWordsHtml(number, verses);
+  host.innerHTML = qmWordsHtml(number, verses, translations, lang);
  const footerNav = document.getElementById("qm-footer-nav");
   if (footerNav) footerNav.hidden = false;
 
   const notice = document.getElementById("qm-notice");
   if (notice) {
-    if (fallback) {
+    if (fallback || !translations) {
       notice.hidden = false;
-      notice.innerHTML = `<span>Word-by-word data couldn't be loaded. Showing the Arabic text only.</span> <button type="button" class="btn btn--ghost btn--sm" id="qm-retry">Retry</button>`;
+      notice.innerHTML = `<span>${fallback ? "Word-by-word data couldn't be loaded. Showing the Arabic text only." : "The translation couldn't be loaded."}</span> <button type="button" class="btn btn--ghost btn--sm" id="qm-retry">Retry</button>`;
       document.getElementById("qm-retry").addEventListener("click", () => {
         notice.hidden = true;
         host.innerHTML = `<div class="qm-loading" dir="ltr">Loading word-by-word…</div>`;
@@ -4423,6 +4629,9 @@ function qmOpenPopover(marker) {
     <div class="qm-popover__title">Ayah ${ayah}</div>
     <button type="button" class="qm-popover__btn" role="menuitem" data-qm-action="bookmark">
       ${marked ? ICONS.bookmarkFilled : ICONS.bookmark}<span>${marked ? "Remove bookmark" : "Bookmark"}</span>
+    </button>
+    <button type="button" class="qm-popover__btn" role="menuitem" data-qm-action="tafsir">
+      ${ICONS.tafsir}<span>Tafsir</span>
     </button>`;
   // Inside #app so the light/dark theme variables apply
   document.getElementById("app").appendChild(pop);
@@ -4438,6 +4647,10 @@ function qmOpenPopover(marker) {
   pop.style.top = `${top}px`;
   qm.popAnchor = { y: window.scrollY, w: window.innerWidth };
 
+  pop.querySelector("[data-qm-action='tafsir']").addEventListener("click", () => {
+    qmClosePopover();
+    if (window.__openTafsirSheet) window.__openTafsirSheet(surah, ayah);
+  });
   pop.querySelector("[data-qm-action='bookmark']").addEventListener("click", async () => {
     await qmToggleBookmark(surah, ayah);
     qmClosePopover();
@@ -4881,6 +5094,3927 @@ qmWireGlobals();
     if (await copyText(text)) { flash(btn); say(okMsg, "success"); }
     else say("Couldn't copy. Please select the text manually.", "error");
   }, true);
+})();
+
+
+/* =====================================================================
+   ARABIC RULES GUIDE  (new, self-contained — prefix "rl")
+   Tap an ayah number -> small "Arabic rules" option -> glass popup
+   -> optional full page at #/rules (with Back).
+   It only READS the page; it never touches bookmarks, progress,
+   audio, copy buttons or any existing handler.
+   ===================================================================== */
+const RL = { from: null, fxCleanup: null };
+
+const RL_ICON = {
+  expand: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`,
+  back: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>`,
+  book: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg>`,
+};
+
+const RL_SAMPLE = "كُلٌّۭ مِّنْ عِندِ رَبِّنَا"; // 3:7  "كُلٌّ مِّنْ عِندِ رَبِّنَا" (exact text from the app's own data)
+
+const RL_CHIPS = [
+  ["fonts", "Fonts & text size"],
+  ["stops", "Stop signs"],
+  ["places", "Place markers"],
+  ["words", "Marks in words"],
+  ["rare", "Rare marks"],
+  ["quick", "Quick guide"],
+];
+
+const RL_TONE_LABEL = { must: "Must stop", go: "Do not stop", choice: "Reciter's choice", special: "Special", info: "Place marker" };
+
+/* ---------- small builders ---------- */
+function rlGlyph(mark) { return `<span class="rl-glyph" dir="rtl">\u0640${mark}</span>`; }
+
+function rlCard(c) {
+  return `
+  <article class="rl-card rl-fx rl-tone--${c.tone}">
+    <div class="rl-card__head">
+      <div class="rl-card__sym" aria-hidden="true">${c.sym}</div>
+      <div class="rl-card__titles">
+        <div class="rl-eyebrow">${c.eyebrow}</div>
+        <h4 class="rl-card__title">${c.title}</h4>
+        ${c.ar ? `<div class="rl-card__ar" dir="rtl">${c.ar}</div>` : ""}
+      </div>
+    </div>
+    <span class="rl-tag rl-tag--${c.tone}">${c.tag || RL_TONE_LABEL[c.tone]}</span>
+    <p class="rl-card__text"><b>Meaning.</b> ${c.mean}</p>
+    <p class="rl-card__text"><b>How to read.</b> ${c.how}</p>
+    ${c.extra || ""}
+  </article>`;
+}
+
+function rlRow(sym, name, mean, how) {
+  return `
+  <div class="rl-row rl-fx">
+    <div class="rl-row__sym" dir="rtl" aria-hidden="true">${sym}</div>
+    <div class="rl-row__body">
+      <div class="rl-row__name">${name}</div>
+      <p><b>Meaning.</b> ${mean}</p>
+      <p><b>How to read.</b> ${how}</p>
+    </div>
+  </div>`;
+}
+
+function rlSection(id, tone, title, lead, body) {
+  return `
+  <section class="rl-sec" data-rl-sec="${id}">
+    <h3 class="rl-sec__title rl-sec__title--${tone}"><span class="rl-dot"></span>${title}</h3>
+    <p class="rl-sec__lead">${lead}</p>
+    ${body}
+  </section>`;
+}
+
+/* ---------- the 3 "before you read" pictures (live HTML, no image files) ---------- */
+function rlBlocks(spec) {
+  // spec items: number = plain word block (flex weight), "h6" = highlighted word, "s" = the stop sign
+  return spec.map((x) => {
+    if (x === "s") return `<span class="rl-sign" aria-label="stop sign">\u062c</span>`;
+    if (typeof x === "string" && x[0] === "h") return `<i class="rl-blk rl-blk--hi" style="flex:${x.slice(1)}">word</i>`;
+    return `<i class="rl-blk" style="flex:${x}"></i>`;
+  }).join("");
+}
+
+function rlFontDemo() {
+  return `
+  <figure class="rl-fig rl-fontdemo" aria-label="The same words in two Quran fonts">
+    <div class="rl-fontrow">
+      <span class="rl-fontlabel">Uthmani script (Amiri Quran)</span>
+      <span class="rl-fontsample" dir="rtl" style="font-family:'Amiri Quran','Scheherazade New',serif">${RL_SAMPLE}</span>
+    </div>
+    <div class="rl-fontrow">
+      <span class="rl-fontlabel">Scheherazade New</span>
+      <span class="rl-fontsample" dir="rtl" style="font-family:'Scheherazade New','Amiri Quran',serif">${RL_SAMPLE}</span>
+    </div>
+    <ul class="rl-same">
+      <li><span class="rl-tick">\u2713</span> Same letters</li>
+      <li><span class="rl-tick">\u2713</span> Same sounds</li>
+      <li><span class="rl-tick">\u2713</span> Same meaning</li>
+    </ul>
+    <figcaption>Look at the small marks: in one font a mark can sit a little higher, lower or to the side. The words are the same.</figcaption>
+  </figure>`;
+}
+
+function rlSizeDemo() {
+  return `
+  <figure class="rl-fig rl-wrap" aria-label="The same words on more lines or fewer lines">
+    <div class="rl-wrap__panel">
+      <div class="rl-wrap__title">Large text</div>
+      <div class="rl-line">${rlBlocks([3, 2, 3, 2])}</div>
+      <div class="rl-line">${rlBlocks([2, 3, 2, 3])}</div>
+      <div class="rl-line">${rlBlocks([3, 2, 3])}</div>
+      <div class="rl-line">${rlBlocks([2, 2])}</div>
+    </div>
+    <div class="rl-wrap__panel">
+      <div class="rl-wrap__title">Small text</div>
+      <div class="rl-line">${rlBlocks([3, 2, 3, 2, 2, 3])}</div>
+      <div class="rl-line">${rlBlocks([3, 2, 3, 2, 3])}</div>
+      <div class="rl-line">${rlBlocks([2, 2])}</div>
+    </div>
+    <figcaption>Same words, same order. Only the number of lines changes.</figcaption>
+  </figure>`;
+}
+
+function rlSignDemo() {
+  return `
+  <figure class="rl-fig rl-wrap" aria-label="A stop sign moving to the next line">
+    <div class="rl-wrap__panel">
+      <div class="rl-wrap__title">Large text: no room at the end of the line</div>
+      <div class="rl-line">${rlBlocks([3, 2, 3, 2, "h3"])}</div>
+      <div class="rl-line">${rlBlocks(["s", 3, 2, 3, 2])}</div>
+      <div class="rl-wrap__cap">The sign <b>\u062c</b> belongs to the highlighted word, even though it appears at the start of the next line.</div>
+    </div>
+    <div class="rl-wrap__panel">
+      <div class="rl-wrap__title">Smaller text: it sits beside its own word again</div>
+      <div class="rl-line">${rlBlocks([3, 2, 3, "h3", "s", 2, 3])}</div>
+      <div class="rl-line">${rlBlocks([3, 2, 3, 2, 3])}</div>
+      <div class="rl-wrap__cap">The words and the sign are the same. Only the room on the line changed.</div>
+    </div>
+  </figure>`;
+}
+
+/* ---------- content ---------- */
+function rlIntroHtml(withTitle) {
+  return `
+  <header class="rl-intro rl-fx">
+    <div class="rl-eyebrow">Arabic reading guide</div>
+    ${withTitle ? `<h2 class="rl-intro__title">Arabic Rules</h2>` : ""}
+    <div class="rl-intro__ar" dir="rtl">\u0631\u0645\u0648\u0632 \u0627\u0644\u0648\u0642\u0641 \u0648\u0627\u0644\u062a\u0644\u0627\u0648\u0629</div>
+    <p class="rl-intro__p">The small marks above and inside the Arabic text show you where to stop, where to continue and how to read special letters. This guide explains each one, and why the same ayah can look a little different in another font or at another text size.</p>
+    <div class="rl-chips" role="navigation" aria-label="Jump to a topic">
+      ${RL_CHIPS.map(([id, label]) => `<button type="button" class="rl-chip" data-rl-go="${id}">${label}</button>`).join("")}
+    </div>
+  </header>`;
+}
+
+function rlSajdahList() {
+  const list = ["Al-A'raf 7:206", "Ar-Ra'd 13:15", "An-Nahl 16:50", "Al-Isra 17:109", "Maryam 19:58", "Al-Hajj 22:18", "Al-Hajj 22:77", "Al-Furqan 25:60", "An-Naml 27:26", "As-Sajdah 32:15", "Sad 38:24", "Fussilat 41:38", "An-Najm 53:62", "Al-Inshiqaq 84:21", "Al-Alaq 96:19"];
+  return `<div class="rl-pills">${list.map((x) => `<span class="rl-pill">${x}</span>`).join("")}</div>
+    <p class="rl-card__text rl-small">Scholars differ on the number of sajdah places (some count fourteen) and on the ruling for Sad 38:24 and Al-Hajj 22:77. Follow your own school and your teacher.</p>`;
+}
+
+function rlContentHtml(withTitle) {
+  const fonts = `
+    <article class="rl-card rl-fx rl-tone--info">
+      <div class="rl-eyebrow">Note 1</div>
+      <h4 class="rl-card__title">Different fonts draw the same words in slightly different shapes</h4>
+      <p class="rl-card__text">Some fonts write the small marks (fatha, kasra, shadda, the small letters and the stop signs) in one style and position. Other fonts write the same marks in another style and position. The letters can look thicker, thinner, wider or narrower.</p>
+      ${rlFontDemo()}
+      <p class="rl-card__text">The ayah is the same ayah in every font. It is pronounced the same and it means the same. If a mark ever looks unclear in one font, go back to the default Uthmani script.</p>
+    </article>
+    <article class="rl-card rl-fx rl-tone--info">
+      <div class="rl-eyebrow">Note 2</div>
+      <h4 class="rl-card__title">Making the text bigger or smaller moves the line breaks</h4>
+      <p class="rl-card__text">A line holds only so many words. With larger text fewer words fit, so words move to the next line. With smaller text more words fit. Nothing is added or removed.</p>
+      ${rlSizeDemo()}
+    </article>
+    <article class="rl-card rl-fx rl-tone--info">
+      <div class="rl-eyebrow">Note 3</div>
+      <h4 class="rl-card__title">A stop sign can move away from its word</h4>
+      <p class="rl-card__text">A stop sign (for example <b>\u062c</b> or <b>\u0635\u0644\u0649</b>) is written right after the word it belongs to. If that word is the last one that fits on a line, there may be no room left for the sign. The sign then moves to the start of the next line, or it sits a little to the side of its word.</p>
+      ${rlSignDemo()}
+      <ul class="rl-list">
+        <li>The sign always belongs to the word just before it in reading order, even when it appears at the top or right of the next line.</li>
+        <li>It does not belong to the first word of the next line.</li>
+        <li>If you change the text size, the sign usually returns to sit beside its own word. Its placement was correct both times.</li>
+      </ul>
+    </article>`;
+
+  const stops = [
+    { sym: rlGlyph("\u06d8"), eyebrow: "Waqf lazim", title: "Mandatory stop", ar: "\u0648\u0642\u0641 \u0644\u0627\u0632\u0645", tone: "must", tag: "Must stop",
+      mean: "A stop is required here. Reading on would change or confuse the meaning.", how: "Stop and take a breath, then continue from the next word." },
+    { sym: rlGlyph("\u06d6"), eyebrow: "Al-wasl awla", title: "Continuing is better", ar: "\u0627\u0644\u0648\u0635\u0644 \u0623\u0648\u0644\u0649", tone: "choice", tag: "Continue preferred",
+      mean: "The sentence is not complete in meaning yet, so joining is better.", how: "Read on. You may stop, but then restart from the previous word." },
+    { sym: rlGlyph("\u06d7"), eyebrow: "Al-waqf awla", title: "Stopping is better", ar: "\u0627\u0644\u0648\u0642\u0641 \u0623\u0648\u0644\u0649", tone: "choice", tag: "Stop preferred",
+      mean: "The sentence is complete in meaning, so a pause suits it.", how: "Stop if you can. You may continue." },
+    { sym: rlGlyph("\u06da"), eyebrow: "Waqf ja'iz", title: "Either is fine", ar: "\u0648\u0642\u0641 \u062c\u0627\u0626\u0632", tone: "choice",
+      mean: "Stopping and continuing are both allowed, and neither is better.", how: "Choose either one." },
+    { sym: rlGlyph("\u06d9"), eyebrow: "La waqf", title: "Do not stop", ar: "\u0644\u0627 \u0648\u0642\u0641", tone: "go", tag: "Do not stop",
+      mean: "Stopping here would break the sentence and could change its meaning.", how: "Read straight through. If you run out of breath, go back a word or two and read on. Where this sign comes at the end of an ayah, follow your teacher." },
+    { sym: rlGlyph("\u06db"), eyebrow: "Mu'anaqah", title: "Paired stops (stop at one, not both)", ar: "\u0645\u0639\u0627\u0646\u0642\u0629", tone: "special", tag: "Stop at one",
+      mean: "The three dots appear twice in one phrase. Both places allow a stop, but only one of them should be used.", how: "Stop at the first or at the second. Read on at the other." },
+    { sym: rlGlyph("\u06dc"), eyebrow: "Sakta", title: "Brief pause without breath", ar: "\u0633\u0643\u062a\u0629", tone: "special", tag: "Pause, no breath",
+      mean: "A very short pause between two words so the sounds do not merge. It appears in 18:1, 36:52, 69:28, 75:27 and 83:14.", how: "Pause for a moment without taking a breath, then continue. A small seen over the letter \u0635 has a different meaning (see Rare marks)." },
+  ].map(rlCard).join("") + `<p class="rl-sec__lead rl-fx">Stopping at the end of an ayah is the practice of the Prophet \ufdfa. It is recommended, but it is not required. The signs above guide you inside an ayah and between ayahs.</p>`;
+
+  const places = [
+    { sym: `<span class="rl-glyph" dir="rtl">\u0640\u06e9</span>`, eyebrow: "Place of sajdah", title: "Prostration of recitation", ar: "\u0633\u062c\u062f\u0629 \u062a\u0644\u0627\u0648\u0629", tone: "info", tag: "Prostration",
+      mean: "An ayah of prostration (sajdat al-tilawah).", how: "When you recite or hear this ayah, make the prostration according to your school of fiqh.", extra: rlSajdahList() },
+    { sym: `<span class="rl-glyph" dir="rtl">\u0640\u06de</span>`, eyebrow: "Rub' al-hizb", title: "Start of a quarter hizb", ar: "\u0631\u0628\u0639 \u0627\u0644\u062d\u0632\u0628", tone: "info", tag: "Place marker",
+      mean: "The start of a quarter of a hizb.", how: "Use it to find your place. You do not read it and you do not stop at it." },
+    { sym: `<span class="rl-ruku">\u0639</span>`, eyebrow: "Ruku'", title: "End of a ruku' section", ar: "\u0631\u0643\u0648\u0639", tone: "info", tag: "Place marker",
+      mean: "The end of a section that is read in one rak'ah of prayer. The gold \u0639 is added by this website to help you read; it is not a letter of the Quran.", how: "Use it to divide your reading or your prayer recitation. Stopping here is not required." },
+    { sym: `<span class="rl-end">\u0667</span>`, eyebrow: "Ayah end", title: "End of an ayah", ar: "\u0646\u0647\u0627\u064a\u0629 \u0627\u0644\u0622\u064a\u0629", tone: "info", tag: "Place marker",
+      mean: "The end of one ayah. The round ayah number is added by this website.", how: "Stopping here is recommended. Continuing is allowed." },
+  ].map(rlCard).join("");
+
+  const words =
+    `<div class="rl-group rl-fx">Vowels and sounds</div>` +
+    rlRow("\u0628\u064e", "Fatha", "A short \"a\" vowel.", "Open the mouth a little and say \"a\".") +
+    rlRow("\u0628\u064f", "Damma", "A short \"u\" vowel.", "Round the lips and say \"u\".") +
+    rlRow("\u0628\u0650", "Kasra", "A short \"i\" vowel, written under the letter.", "Say \"i\".") +
+    rlRow("\u0628\u064b \u0628\u064c \u0628\u064d", "Tanween", "The sounds \"an\", \"un\" and \"in\" at the end of a word.", "Add the \"n\" sound at the end when you read on. When you stop on the word, you drop the \"n\" sound.") +
+    rlRow("\u0628\u0652", "Sukun", "The letter has no vowel.", "Pronounce the letter and join it to the next sound without a vowel.") +
+    rlRow("\u0628\u0651", "Shadda", "The letter is doubled.", "Press the letter and say it twice: once without a vowel, once with its vowel.") +
+    `<div class="rl-group rl-fx">Long and joined sounds</div>` +
+    rlRow("\u0628\u0670", "Dagger alif (small alif)", "A hidden alif that lengthens the vowel.", "Lengthen the \"a\" for about two counts, as in \u0671\u0644\u0652\u0643\u0650\u062a\u064e\u0670\u0628\u064e.") +
+    rlRow("\u0671", "Alif wasla (joining alif)", "An alif that is read only at the start of a phrase.", "Say it when you start on this word. Skip it when you join from the word before.") +
+    rlRow("\u0627\u0653", "Maddah", "A long vowel that is held longer than normal.", "Hold it for the length of the madd rule that applies, usually four to six counts. Ask your teacher for the rule.") +
+    rlRow("\u0623 \u0624 \u0626", "Hamza (above or on a seat)", "A glottal stop, like the catch in the throat before a vowel.", "Say it clearly as a short stop in the throat.") +
+    rlRow("\u0647\u064f\u06e5 \u0647\u0650\u06e6", "Small waw and small yeh", "The \"hu\" or \"hi\" at the end of a word is lengthened.", "Lengthen it for about two counts when you read on. Example: \u0628\u0650\u0647\u0650\u06e6.") +
+    rlRow("\u0640\u0640\u0640", "Tatweel (stretch)", "A line that only stretches the letter so a mark can sit on it.", "It has no sound. Do not read it.") +
+    rlRow("\u064c\u06ed \u064d\u06e2", "Displaced tanween / small meem", "A second tanween sign shifted to the side, or a small meem, after a tanween or a noon. It shows that the sound is joined to the next letter.", "Do not pronounce the tanween clearly. Join it to the next letter. The next letter decides how (merged, hidden, or changed to a meem before \u0628). Learn this rule with a teacher.") +
+    `<div class="rl-group rl-fx">Silent letters</div>` +
+    rlRow("\u0623\u064f\u0648\u06df\u0644\u064f\u0648\u0627\u06df", "Rounded zero", "A letter that is written but never pronounced.", "Skip the letter, whether you continue or stop.") +
+    rlRow("\u0623\u064e\u0646\u064e\u0627\u06e0", "Upright rectangular zero", "A letter that is read only when you stop.", "Skip it when you read on. Say it when you stop on this word.") +
+    `<p class="rl-card__text rl-small rl-fx">When one letter carries more than one mark (for example a shadda with a kasra), both are read together: the letter is doubled and it has that vowel.</p>`;
+
+  const rare =
+    rlRow("\u0646\u064f\u06e8\u062c\u0650\u0649", "Small high noon \u00b7 Al-Anbiya 21:88", "A noon that is joined into the next letter and is not pronounced clearly.", "Read it joined, as your teacher shows you.") +
+    rlRow("\u0645\u064e\u062c\u0652\u0631\u06ea\u0649\u0670\u0647\u064e\u0627", "Imalah mark \u00b7 Hud 11:41", "The fatha on the \u0631 is leaned toward a kasra sound. This is the only place where this is done.", "Lean the vowel toward \"e\", as your teacher shows you.") +
+    rlRow("\u062a\u064e\u0623\u0652\u0645\u064e\u06eb\u0646\u0651\u064e\u0627", "Ishmam mark \u00b7 Yusuf 12:11", "The lips are rounded toward a damma as the noon is joined.", "Round the lips while you join the sound, as your teacher shows you.") +
+    rlRow("\u0621\u064e\u0627\u06ec\u0639\u0652\u062c\u064e\u0645\u0650\u0649\u0651", "Tas-heel mark \u00b7 Fussilat 41:44", "The second hamza is read in a soft way.", "Soften the second hamza, as your teacher shows you.") +
+    rlRow("\u0627\u0644\u0652\u0645\u064f\u0635\u064e\u06e3\u064a\u0652\u0637\u0650\u0631\u064f\u0648\u0646\u064e", "Small seen over \u0635 \u00b7 2:245, 7:69, 52:37", "A small seen near the letter \u0635 shows that the word has a special reading of that letter.", "The exact rule must be learned from a teacher.") +
+    `<p class="rl-card__text rl-small rl-fx">The sakta mark \u06dc in the stop signs is a different use of the same sign. There it follows a space and means a short pause.</p>`;
+
+  const quick = `
+    <article class="rl-card rl-fx rl-tone--go">
+      <ol class="rl-olist">
+        <li><span class="rl-glyph" dir="rtl">\u0640\u06d8</span> means stop. <span class="rl-glyph" dir="rtl">\u0640\u06d9</span> means do not stop.</li>
+        <li><span class="rl-glyph" dir="rtl">\u0640\u06d6</span> means continuing is better. <span class="rl-glyph" dir="rtl">\u0640\u06d7</span> means stopping is better. <span class="rl-glyph" dir="rtl">\u0640\u06da</span> means either.</li>
+        <li><span class="rl-glyph" dir="rtl">\u0640\u06db</span> appears twice in a phrase. Stop at one of the two places only.</li>
+        <li><span class="rl-glyph" dir="rtl">\u0640\u06dc</span> means a short pause with no breath.</li>
+        <li><span class="rl-glyph" dir="rtl">\u0640\u06e9</span> means a prostration. <span class="rl-glyph" dir="rtl">\u0640\u06de</span> and <span class="rl-ruku rl-ruku--sm">\u0639</span> only mark your place.</li>
+        <li><span class="rl-glyph" dir="rtl">\u0640\u06df</span> means skip the letter always. <span class="rl-glyph" dir="rtl">\u0640\u06e0</span> means skip it unless you stop on it.</li>
+        <li>A sign at the start of a line belongs to the last word of the line before it.</li>
+        <li>A font or a text size changes only the drawing. It never changes the words, the sounds or the meaning.</li>
+      </ol>
+    </article>
+    <article class="rl-card rl-fx rl-tone--special">
+      <h4 class="rl-card__title">Learn from a teacher</h4>
+      <p class="rl-card__text">This page is a reading aid. The rules of stopping, madd, noon and tanween, and the special readings above are learned by listening to a qualified reciter. Where reciters or schools differ, follow your teacher.</p>
+    </article>`;
+
+  return `
+    ${rlIntroHtml(withTitle)}
+    ${rlSection("fonts", "blue", "Before you read: fonts and text size", "The Arabic text is always the same. Only its drawing changes when you change the font or the text size.", fonts)}
+    ${rlSection("stops", "red", "Stop and continue signs (waqf)", "These small signs sit above the text between words. They tell you whether to stop, to continue, or to pause briefly. If you must stop where stopping is not advised, go back a word or two and read on from there.", stops)}
+    ${rlSection("places", "teal", "Signs that mark places in the Quran", "These signs do not change how a word is pronounced. They mark a place in the text.", places)}
+    ${rlSection("words", "amber", "Marks inside words", "These marks sit on or under the letters and tell you how to pronounce each word. Each one is shown on the letter \u0628.", words)}
+    ${rlSection("rare", "violet", "Rare special marks", "These marks appear in one place or a few places in the whole Quran. Learn each of them by listening to a qualified reciter.", rare)}
+    ${rlSection("quick", "green", "Quick guide", "Use this short list while you read.", quick)}
+  `;
+}
+
+/* ---------- navigation inside the guide ---------- */
+function rlScrollTo(root, id, scroller) {
+  const sec = root.querySelector(`[data-rl-sec="${id}"]`);
+  if (!sec) return;
+  if (scroller === window) {
+    const head = document.querySelector(".site-header");
+    const bar = document.querySelector(".rl-pagebar");
+    const off = (head ? head.offsetHeight : 68) + (bar ? bar.offsetHeight : 0) + 10;
+    window.scrollTo({ top: sec.getBoundingClientRect().top + window.scrollY - off, behavior: "smooth" });
+  } else {
+    scroller.scrollTo({ top: sec.offsetTop - 6, behavior: "smooth" });
+  }
+}
+
+/* ---------- smooth scroll effect (cards fade/blur at the top and bottom edges) ---------- */
+function rlWireFx(root, scroller, topOffsetFn) {
+  if (RL.fxCleanup) RL.fxCleanup();
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const isWin = scroller === window;
+  let ticking = false;
+
+  function frame() {
+    ticking = false;
+    const vh = isWin ? window.innerHeight : scroller.clientHeight;
+    const viewTop = isWin ? topOffsetFn() : scroller.getBoundingClientRect().top;
+    const viewBottom = isWin ? vh : viewTop + vh;
+    const zone = Math.min(110, vh * 0.16);
+    root.querySelectorAll(".rl-fx").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < viewTop - 200 || r.top > viewBottom + 200) return;
+      const pTop = Math.min(1, Math.max(0, (r.bottom - viewTop) / zone));
+      const pBot = Math.min(1, Math.max(0, (viewBottom - r.top) / zone));
+      const p = Math.min(pTop, pBot);
+      el.style.opacity = p.toFixed(3);
+      el.style.filter = p >= 0.999 ? "" : `blur(${((1 - p) * 5).toFixed(2)}px)`;
+      el.style.transform = pBot >= 0.999 ? "" : `translateY(${((1 - pBot) * 16).toFixed(1)}px)`;
+    });
+    const bar = document.querySelector(".rl-pagebar");
+    if (bar && isWin) bar.classList.toggle("is-stuck", window.scrollY > 6);
+  }
+  function onScroll() { if (!ticking) { ticking = true; requestAnimationFrame(frame); } }
+
+  if (reduce) { root.querySelectorAll(".rl-fx").forEach((el) => { el.style.opacity = ""; }); }
+  else {
+    (isWin ? window : scroller).addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    frame();
+  }
+  RL.fxCleanup = () => {
+    (isWin ? window : scroller).removeEventListener("scroll", onScroll);
+    window.removeEventListener("resize", onScroll);
+    RL.fxCleanup = null;
+  };
+}
+
+function rlWireChips(root, scroller) {
+  root.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-rl-go]");
+    if (!chip) return;
+    root.querySelectorAll(".rl-chip").forEach((c) => c.classList.toggle("is-active", c === chip));
+    rlScrollTo(root, chip.dataset.rlGo, scroller);
+  });
+}
+
+/* ---------- popup (same glass modal as "Choose reciter") ---------- */
+function rlCloseModal() {
+  document.querySelectorAll(".rl-overlay").forEach((el) => el.remove());
+  if (RL.fxCleanup) RL.fxCleanup();
+}
+
+function rlOpenModal() {
+  rlCloseModal();
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay reciter-overlay rl-overlay";
+  overlay.innerHTML = `
+    <div class="modal reciter-modal rl-modal" role="dialog" aria-label="Arabic rules">
+      <div class="rl-modal__head">
+        <button type="button" class="icon-btn rl-expand" id="rl-expand" aria-label="Open as full page" title="Open as full page">${RL_ICON.expand}</button>
+        <h2>Arabic Rules</h2>
+        <button type="button" class="icon-btn modal-close" id="rl-close" aria-label="Close">${ICONS.close}</button>
+      </div>
+      <div class="rl-scroll rl-root" id="rl-scroll">${rlContentHtml(false)}</div>
+    </div>`;
+  // Inside #app so the light/dark theme variables apply (same as the word-by-word popover)
+  document.getElementById("app").appendChild(overlay);
+
+  const scroller = overlay.querySelector("#rl-scroll");
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  const close = () => { document.removeEventListener("keydown", onKey); rlCloseModal(); };
+  document.addEventListener("keydown", onKey);
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+  overlay.querySelector("#rl-close").addEventListener("click", close);
+  overlay.querySelector("#rl-expand").addEventListener("click", () => {
+    document.removeEventListener("keydown", onKey);
+    rlCloseModal();
+    RL.from = location.hash || "#/";
+    try { sessionStorage.setItem("rl.from", RL.from); } catch (e) {}
+    location.hash = "#/rules";
+  });
+  rlWireChips(scroller, scroller);
+  rlWireFx(scroller, scroller, null);
+}
+
+/* ---------- full page  (#/rules) ---------- */
+function renderRulesPage() {
+  const view = document.getElementById("view");
+  if (!view) return;
+  view.innerHTML = `
+    <section class="rl-page rl-root" id="rl-page">
+      <div class="rl-pagebar">
+        <button type="button" class="rl-back" id="rl-back" aria-label="Back">${RL_ICON.back}<span>Back</span></button>
+        <span class="rl-pagebar__title">Arabic Rules</span>
+        <span class="rl-pagebar__spacer"></span>
+      </div>
+      <div class="rl-page__inner">${rlContentHtml(true)}</div>
+    </section>`;
+  const page = view.querySelector("#rl-page");
+  document.getElementById("rl-back").addEventListener("click", () => {
+    let from = RL.from;
+    if (!from) { try { from = sessionStorage.getItem("rl.from"); } catch (e) {} }
+    if (from && history.length > 1) history.back();
+    else location.hash = from || "#/";
+  });
+  rlWireChips(page, window);
+  rlWireFx(page, window, () => {
+    const head = document.querySelector(".site-header");
+    const bar = page.querySelector(".rl-pagebar");
+    return (head ? head.offsetHeight : 68) + (bar ? bar.offsetHeight : 0);
+  });
+}
+
+/* ---------- the small option after tapping an ayah number ---------- */
+function rlClosePopover() {
+  const pop = document.getElementById("rl-popover");
+  if (pop) pop.remove();
+}
+
+function rlOpenPopover(anchor, ayah) {
+  rlClosePopover();
+  const pop = document.createElement("div");
+  pop.id = "rl-popover";
+  pop.className = "qm-popover rl-popover";
+  pop.setAttribute("role", "menu");
+  pop.innerHTML = `
+    <div class="qm-popover__title">Ayah ${ayah}</div>
+    <button type="button" class="qm-popover__btn" role="menuitem" data-rl-open>${RL_ICON.book}<span>Arabic rules</span></button>`;
+  document.getElementById("app").appendChild(pop);
+
+  const r = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+  const below = r.bottom + 8;
+  const top = below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 8) : below;
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+  pop.dataset.y = String(window.scrollY);
+
+  pop.querySelector("[data-rl-open]").addEventListener("click", () => { rlClosePopover(); rlOpenModal(); });
+}
+
+(function rlWireGlobals() {
+  if (window.__rlWired) return;
+  window.__rlWired = true;
+
+  // Normal Quran (.ayah__number) and Quran with Translation (.ayah-badge)
+  document.addEventListener("click", (e) => {
+    const num = e.target.closest("#ayah-list .ayah__number, #translation-content .translation-row .ayah-badge");
+    if (num) {
+      const row = num.closest(".ayah, .translation-row");
+      const ayah = row ? row.dataset.ayah : "";
+      const open = document.getElementById("rl-popover");
+      if (open && open.dataset.anchor === (row && row.id)) { rlClosePopover(); return; }
+      rlOpenPopover(num, ayah);
+      const pop = document.getElementById("rl-popover");
+      if (pop && row) pop.dataset.anchor = row.id;
+      return;
+    }
+    if (!e.target.closest("#rl-popover")) rlClosePopover();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") rlClosePopover(); });
+  window.addEventListener("scroll", () => {
+    const pop = document.getElementById("rl-popover");
+    if (pop && Math.abs(window.scrollY - Number(pop.dataset.y || 0)) > 24) rlClosePopover();
+  }, { passive: true });
+  window.addEventListener("hashchange", () => {
+    rlClosePopover();
+    rlCloseModal();
+    const name = (parseHash() || {}).name;
+    if (name !== "rules" && RL.fxCleanup) RL.fxCleanup();
+  });
+
+  // Word-by-word popover: add our option right under "Bookmark" (nothing in that code is changed)
+  const host = document.getElementById("app") || document.body;
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      for (const n of m.addedNodes) {
+        if (!(n instanceof HTMLElement) || n.id !== "qm-popover" || n.querySelector("[data-rl-open]")) continue;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "qm-popover__btn";
+        btn.setAttribute("role", "menuitem");
+        btn.setAttribute("data-rl-open", "");
+        btn.innerHTML = `${RL_ICON.book}<span>Arabic rules</span>`;
+        n.appendChild(btn);
+        btn.addEventListener("click", () => { qmClosePopover(); rlOpenModal(); });
+        // the popover grew by one row: keep it on screen
+        const rect = n.getBoundingClientRect();
+        if (rect.bottom > window.innerHeight - 8) {
+          const marker = document.querySelector(".qm-marker.is-open");
+          const top = marker ? marker.getBoundingClientRect().top - rect.height - 8 : window.innerHeight - 8 - rect.height;
+          n.style.top = `${Math.max(8, top)}px`;
+        }
+      }
+    }
+  }).observe(host, { childList: true });
+})();
+
+
+/* =====================================================================
+   POPUP SCROLL LOCK (new)
+   While any ".modal-overlay" popup (reciter, Arabic font, sign in,
+   Arabic rules) is open, the page behind it cannot be scrolled.
+   It only adds/removes one class on <html>; nothing else is touched.
+   ===================================================================== */
+(function initModalScrollLock() {
+  if (window.__modalLockWired) return;
+  window.__modalLockWired = true;
+  const root = document.documentElement;
+  const sync = () => root.classList.toggle("modal-scroll-lock", !!document.querySelector(".modal-overlay"));
+  const mo = new MutationObserver(sync);
+  mo.observe(document.body, { childList: true });
+  const app = document.getElementById("app");
+  if (app) mo.observe(app, { childList: true });
+  window.addEventListener("hashchange", sync);
+  // iOS Safari: touches on the dark backdrop must not move the page
+  document.addEventListener("touchmove", (e) => {
+    if (root.classList.contains("modal-scroll-lock") && !e.target.closest(".modal")) e.preventDefault();
+  }, { passive: false });
+  sync();
+})();
+
+
+/* =====================================================================
+   EDGE BLUR FOR THE CHOOSE RECITER / ARABIC FONT LISTS (new)
+   Options that slide under the top or the bottom edge of the list get
+   soft and blurry (same feel as the Arabic Rules popup). It only sets
+   a temporary blur/opacity style on the option buttons.
+   ===================================================================== */
+(function initPopupEdgeBlur() {
+  if (window.__popupBlurWired) return;
+  window.__popupBlurWired = true;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce) return;
+  const ZONE = 46;   // px from the edge where the blur grows
+  const RAMP = 24;   // px of scrolling before an edge starts blurring (so nothing is blurred at rest)
+
+  function wire(list) {
+    if (list.__edgeBlur) return;
+    list.__edgeBlur = true;
+    let ticking = false;
+    const frame = () => {
+      ticking = false;
+      const box = list.getBoundingClientRect();
+      const topStrength = Math.min(1, list.scrollTop / RAMP);
+      const botStrength = Math.min(1, Math.max(0, list.scrollHeight - list.clientHeight - list.scrollTop) / RAMP);
+      list.querySelectorAll(".reciter-option").forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const dTop = Math.min(1, Math.max(0, (r.bottom - box.top) / ZONE));
+        const dBot = Math.min(1, Math.max(0, (box.bottom - r.top) / ZONE));
+        const p = Math.min(1 - (1 - dTop) * topStrength, 1 - (1 - dBot) * botStrength);
+        if (p >= 0.995) { el.style.filter = ""; el.style.opacity = ""; return; }
+        el.style.filter = `blur(${((1 - p) * 4.5).toFixed(2)}px)`;
+        el.style.opacity = (0.25 + 0.75 * p).toFixed(3);
+      });
+    };
+    const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(frame); } };
+    list.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    requestAnimationFrame(frame);
+  }
+
+  const scan = () => document.querySelectorAll(".reciter-overlay .reciter-list").forEach(wire);
+  const host = [document.body, document.getElementById("app")].filter(Boolean);
+  const mo = new MutationObserver(scan);
+  host.forEach((h) => mo.observe(h, { childList: true }));
+  scan();
+})();
+
+/* =====================================================================
+   SHARE VERSE  (new)
+   - A white share symbol after Copy (Normal Quran + Quran with Translation)
+     and a "Share" option under Bookmark (word-by-word).
+   - Opens a glass bottom sheet: live preview card, Arabic / translation
+     toggles, 20 card styles, and a paper-plane button that sends the card
+     as a picture.
+   Self-contained: everything lives inside this one function, every class
+   starts with "sv-", and no existing render / click / bookmark code is changed.
+   Paste this block directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function svShareVerse() {
+  if (window.__svWired) return;
+  window.__svWired = true;
+
+  /* ------------------------------------------------------------------
+     small helpers
+  ------------------------------------------------------------------ */
+  const W0 = 1080;                      // card width in "card units" (export size)
+  const KEY = { arabic: "sv.arabic", trans: "sv.trans", style: "sv.style" };
+  const LANG_NAME = { en: "English", ur: "Urdu", tr: "Turkish" };
+
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+  const ICON = {
+    share: `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3.2"/><path d="M8.2 6.9 12 3.1l3.8 3.8"/><path d="M8 10H7a3 3 0 0 0-3 3v5a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-5a3 3 0 0 0-3-3h-1"/></svg>`,
+    plane: `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>`,
+    close: `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
+  };
+
+  function mulberry(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const lin = (c, x0, y0, x1, y1, stops) => {
+    const g = c.createLinearGradient(x0, y0, x1, y1);
+    stops.forEach(([o, col]) => g.addColorStop(o, col));
+    return g;
+  };
+  const rad = (c, x, y, r0, r1, stops) => {
+    const g = c.createRadialGradient(x, y, r0, x, y, r1);
+    stops.forEach(([o, col]) => g.addColorStop(o, col));
+    return g;
+  };
+  function rr(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+  const arDigits = (n) => String(n).replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[d]);
+
+  /* ------------------------------------------------------------------
+     background painters   (drawn in card units: width 1080, height h)
+  ------------------------------------------------------------------ */
+  function stars(c, w, h, n, seed, maxY, big) {
+    const r = mulberry(seed);
+    for (let i = 0; i < n; i++) {
+      const x = r() * w, y = r() * maxY, s = r();
+      const rad_ = s > 0.97 && big ? 2.6 : s > 0.85 ? 1.6 : 1;
+      c.fillStyle = `rgba(255,255,255,${0.35 + r() * 0.6})`;
+      c.beginPath(); c.arc(x, y, rad_, 0, 7); c.fill();
+      if (rad_ > 2) {
+        c.fillStyle = rad(c, x, y, 0, 14, [[0, "rgba(255,255,255,.5)"], [1, "rgba(255,255,255,0)"]]);
+        c.beginPath(); c.arc(x, y, 14, 0, 7); c.fill();
+      }
+    }
+  }
+  function crescent(c, x, y, r, col, glow) {
+    if (glow) {
+      c.fillStyle = rad(c, x, y, r * 0.4, r * 3.2, [[0, glow], [1, "rgba(255,255,255,0)"]]);
+      c.beginPath(); c.arc(x, y, r * 3.2, 0, 7); c.fill();
+    }
+    c.save();
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.clip();
+    c.beginPath();
+    c.rect(x - r * 2, y - r * 2, r * 4, r * 4);
+    c.arc(x + r * 0.42, y - r * 0.06, r * 0.9, 0, 7, true);
+    c.fillStyle = col; c.fill("evenodd");
+    c.restore();
+  }
+  function ridge(c, w, baseY, amp, rough, col, seed, detail) {
+    const r = mulberry(seed);
+    const n = detail || 7, pts = [];
+    for (let i = 0; i <= 1 << n; i++) pts.push(0);
+    const len = pts.length - 1;
+    pts[0] = r() * amp; pts[len] = r() * amp;
+    (function sub(a, b, s) {
+      if (b - a < 2) return;
+      const m = (a + b) >> 1;
+      pts[m] = (pts[a] + pts[b]) / 2 + (r() - 0.5) * s;
+      sub(a, m, s * rough); sub(m, b, s * rough);
+    })(0, len, amp);
+    c.beginPath(); c.moveTo(0, baseY + amp * 2);
+    for (let i = 0; i <= len; i++) c.lineTo((i / len) * w, baseY - pts[i]);
+    c.lineTo(w, baseY + amp * 2); c.closePath();
+    c.fillStyle = col; c.fill();
+  }
+  function pines(c, w, baseY, size, col, seed, gap) {
+    const r = mulberry(seed);
+    c.fillStyle = col;
+    for (let x = -20; x < w + 20; x += gap * (0.7 + r() * 0.7)) {
+      const s = size * (0.7 + r() * 0.6);
+      for (let k = 0; k < 4; k++) {
+        const y = baseY - s * 0.28 * k, hw = s * (0.36 - k * 0.06);
+        c.beginPath(); c.moveTo(x - hw, y); c.lineTo(x, y - s * 0.42); c.lineTo(x + hw, y); c.closePath(); c.fill();
+      }
+      c.fillRect(x - 2, baseY, 4, s * 0.12);
+    }
+    c.fillRect(0, baseY, w, 400);
+  }
+  function fog(c, w, y, hh, col) {
+    c.fillStyle = lin(c, 0, y - hh, 0, y + hh, [[0, "rgba(255,255,255,0)"], [0.5, col], [1, "rgba(255,255,255,0)"]]);
+    c.fillRect(0, y - hh, w, hh * 2);
+  }
+  function dome(c, cx, baseY, r, fill, rim) {
+    c.beginPath();
+    c.moveTo(cx - r, baseY);
+    c.bezierCurveTo(cx - r, baseY - r * 1.18, cx - r * 0.22, baseY - r * 1.34, cx, baseY - r * 1.62);
+    c.bezierCurveTo(cx + r * 0.22, baseY - r * 1.34, cx + r, baseY - r * 1.18, cx + r, baseY);
+    c.closePath();
+    c.fillStyle = fill; c.fill();
+    if (rim) { c.strokeStyle = rim; c.lineWidth = 2.5; c.stroke(); }
+  }
+  function finial(c, x, y, s, col) {
+    c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 3 * s;
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - 30 * s); c.stroke();
+    c.beginPath(); c.arc(x, y - 16 * s, 5 * s, 0, 7); c.fill();
+    crescent(c, x, y - 40 * s, 9 * s, col);
+  }
+  function minaret(c, x, baseY, hh, w, col, cap, light) {
+    c.fillStyle = col;
+    c.beginPath();
+    c.moveTo(x - w / 2, baseY); c.lineTo(x - w * 0.36, baseY - hh * 0.66);
+    c.lineTo(x + w * 0.36, baseY - hh * 0.66); c.lineTo(x + w / 2, baseY); c.closePath(); c.fill();
+    // balcony
+    c.fillRect(x - w * 0.62, baseY - hh * 0.69, w * 1.24, hh * 0.035);
+    c.fillRect(x - w * 0.5, baseY - hh * 0.725, w, hh * 0.03);
+    // upper shaft
+    c.fillRect(x - w * 0.27, baseY - hh * 0.86, w * 0.54, hh * 0.16);
+    c.fillRect(x - w * 0.4, baseY - hh * 0.88, w * 0.8, hh * 0.025);
+    // cap
+    c.beginPath(); c.moveTo(x - w * 0.34, baseY - hh * 0.88);
+    c.quadraticCurveTo(x - w * 0.2, baseY - hh * 0.96, x, baseY - hh);
+    c.quadraticCurveTo(x + w * 0.2, baseY - hh * 0.96, x + w * 0.34, baseY - hh * 0.88); c.closePath(); c.fill();
+    c.strokeStyle = cap || col; c.lineWidth = Math.max(2, w * 0.07);
+    c.beginPath(); c.moveTo(x, baseY - hh); c.lineTo(x, baseY - hh - hh * 0.07); c.stroke();
+    if (light) {
+      c.fillStyle = light;
+      for (let k = 0; k < 4; k++) c.fillRect(x - 1.5, baseY - hh * (0.2 + k * 0.13), 3, hh * 0.05);
+      c.fillRect(x - w * 0.5, baseY - hh * 0.725, w, 3);
+    }
+  }
+  function arches(c, x, y, w, hh, n, col) {
+    c.fillStyle = col;
+    const aw = w / n;
+    for (let i = 0; i < n; i++) {
+      const ax = x + i * aw + aw * 0.2, bw = aw * 0.6;
+      c.beginPath(); c.moveTo(ax, y + hh); c.lineTo(ax, y + hh * 0.4);
+      c.arc(ax + bw / 2, y + hh * 0.4, bw / 2, Math.PI, 0); c.lineTo(ax + bw, y + hh); c.closePath(); c.fill();
+    }
+  }
+  function kaaba(c, cx, baseY, s) {
+    const fw = 230 * s, fh = 255 * s, sw = 96 * s;
+    const x0 = cx - (fw + sw) / 2, top = baseY - fh;
+    // ground shadow
+    c.fillStyle = rad(c, cx, baseY + 6 * s, 10, fw * 1.1, [[0, "rgba(0,0,0,.55)"], [1, "rgba(0,0,0,0)"]]);
+    c.save(); c.translate(0, baseY + 6 * s); c.scale(1, 0.14); c.translate(0, -(baseY + 6 * s));
+    c.beginPath(); c.arc(cx, baseY + 6 * s, fw * 1.1, 0, 7); c.fill(); c.restore();
+    // front
+    c.fillStyle = lin(c, x0, top, x0 + fw, baseY, [[0, "#24242a"], [0.5, "#111114"], [1, "#09090b"]]);
+    c.fillRect(x0, top, fw, fh);
+    // side (receding)
+    const sdy = 24 * s, sby = 12 * s;
+    c.fillStyle = lin(c, x0 + fw, 0, x0 + fw + sw, 0, [[0, "#17171b"], [1, "#050507"]]);
+    c.beginPath(); c.moveTo(x0 + fw, top); c.lineTo(x0 + fw + sw, top + sdy);
+    c.lineTo(x0 + fw + sw, baseY - sby); c.lineTo(x0 + fw, baseY); c.closePath(); c.fill();
+    // gold belt (kiswah)
+    const b0 = 0.19, b1 = 0.19 + 0.15;
+    const gold = lin(c, x0, 0, x0 + fw + sw, 0, [[0, "#f0cf7a"], [0.5, "#c99a35"], [1, "#8d6a1e"]]);
+    c.fillStyle = gold; c.fillRect(x0, top + fh * b0, fw, fh * (b1 - b0));
+    c.beginPath();
+    c.moveTo(x0 + fw, top + fh * b0 + sdy * b0 * 0 + sdy * b0);
+    c.lineTo(x0 + fw + sw, top + sdy + (fh - sdy - sby) * b0);
+    c.lineTo(x0 + fw + sw, top + sdy + (fh - sdy - sby) * b1);
+    c.lineTo(x0 + fw, top + fh * b1); c.closePath(); c.fill();
+    // belt ornament
+    c.fillStyle = "rgba(60,38,0,.55)";
+    for (let i = 0; i < 9; i++) {
+      const px = x0 + fw * (0.07 + i * 0.105), py = top + fh * (b0 + 0.045);
+      rr(c, px, py, fw * 0.07, fh * 0.06, 3 * s); c.fill();
+    }
+    c.fillStyle = "rgba(255,235,170,.5)";
+    c.fillRect(x0, top + fh * b0, fw, 2.2 * s);
+    // door
+    c.fillStyle = lin(c, 0, baseY - fh * 0.62, 0, baseY - fh * 0.2, [[0, "#f6dc8c"], [1, "#b98a2a"]]);
+    rr(c, x0 + fw * 0.66, baseY - fh * 0.6, fw * 0.2, fh * 0.4, 4 * s); c.fill();
+    c.strokeStyle = "rgba(70,45,0,.6)"; c.lineWidth = 2 * s;
+    rr(c, x0 + fw * 0.69, baseY - fh * 0.56, fw * 0.14, fh * 0.32, 3 * s); c.stroke();
+    // bottom gold trim + light edge
+    c.fillStyle = "rgba(240,205,120,.55)"; c.fillRect(x0, baseY - 5 * s, fw, 5 * s);
+    c.fillStyle = "rgba(255,255,255,.1)"; c.fillRect(x0, top, 2 * s, fh);
+  }
+  function crowd(c, cx, cy, rx0, rx1, rings, seed, col) {
+    const r = mulberry(seed);
+    for (let k = 0; k < rings; k++) {
+      const rx = rx0 + (rx1 - rx0) * (k / Math.max(1, rings - 1)), ry = rx * 0.15;
+      const n = Math.round(rx / 5.5);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + r() * 0.05;
+        const x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+        c.fillStyle = col;
+        c.globalAlpha = (0.35 + 0.55 * (Math.sin(a) > 0 ? 1 : 0.55)) * (0.6 + r() * 0.4);
+        c.beginPath(); c.ellipse(x, y - 2.4, 1.9, 3.6, 0, 0, 7); c.fill();
+        c.beginPath(); c.arc(x, y - 7, 1.5, 0, 7); c.fill();
+      }
+    }
+    c.globalAlpha = 1;
+  }
+  function tile8(c, w, h, size, stroke, lw, fill) {
+    for (let y = 0; y < h + size; y += size) {
+      for (let x = 0; x < w + size; x += size) {
+        const cx = x + size / 2, cy = y + size / 2, r = size * 0.42;
+        c.save(); c.translate(cx, cy);
+        c.strokeStyle = stroke; c.lineWidth = lw;
+        for (let k = 0; k < 2; k++) { c.rotate(Math.PI / 4); c.strokeRect(-r / 1.12, -r / 1.12, (2 * r) / 1.12, (2 * r) / 1.12); }
+        c.beginPath(); c.arc(0, 0, r * 0.32, 0, 7); c.stroke();
+        if (fill) { c.fillStyle = fill; c.beginPath(); c.arc(0, 0, r * 0.1, 0, 7); c.fill(); }
+        c.restore();
+        c.strokeStyle = stroke; c.lineWidth = lw * 0.7;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x + size * 0.12, y); c.moveTo(x, y); c.lineTo(x, y + size * 0.12); c.stroke();
+      }
+    }
+  }
+
+  const P = {
+    sand(c, w, h) {
+      c.fillStyle = "#fff8e3"; c.fillRect(0, 0, w, h);
+      c.strokeStyle = "rgba(214,178,80,.16)"; c.lineWidth = 2;
+      for (let y = 0; y < h + 120; y += 120) for (let x = 0; x < w + 120; x += 120) {
+        c.strokeRect(x, y, 120, 120);
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x + 120, y + 120); c.moveTo(x + 120, y); c.lineTo(x, y + 120); c.stroke();
+      }
+      c.fillStyle = rad(c, w / 2, h / 2, 100, Math.max(w, h) * 0.8, [[0, "rgba(255,248,227,.85)"], [1, "rgba(255,248,227,0)"]]);
+      c.fillRect(0, 0, w, h);
+    },
+    white(c, w, h) {
+      c.fillStyle = "#ffffff"; c.fillRect(0, 0, w, h);
+      c.fillStyle = "rgba(20,20,30,.075)";
+      for (let y = 30; y < h; y += 56) for (let x = 30; x < w; x += 56) { c.beginPath(); c.arc(x, y, 2.6, 0, 7); c.fill(); }
+    },
+    violet(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, w, h, [[0, "#6a82ee"], [1, "#7a47a4"]]); c.fillRect(0, 0, w, h);
+      c.fillStyle = "rgba(255,255,255,.06)";
+      for (let y = 40; y < h; y += 60) for (let x = 40; x < w; x += 60) { c.beginPath(); c.arc(x, y, 2.4, 0, 7); c.fill(); }
+      c.fillStyle = rad(c, w * 0.85, 0, 0, w * 0.9, [[0, "rgba(255,255,255,.16)"], [1, "rgba(255,255,255,0)"]]); c.fillRect(0, 0, w, h);
+    },
+    midnight(c, w, h) {
+      c.fillStyle = "#191a30"; c.fillRect(0, 0, w, h);
+      c.strokeStyle = "rgba(255,255,255,.04)"; c.lineWidth = 2;
+      for (let k = -h; k < w; k += 18) { c.beginPath(); c.moveTo(k, 0); c.lineTo(k + h, h); c.stroke(); }
+      c.fillStyle = rad(c, w / 2, h * 0.35, 0, w * 0.8, [[0, "rgba(212,175,55,.10)"], [1, "rgba(212,175,55,0)"]]); c.fillRect(0, 0, w, h);
+    },
+    ocean(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#12262d"], [1, "#2d5469"]]); c.fillRect(0, 0, w, h);
+      c.strokeStyle = "rgba(255,255,255,.075)"; c.lineWidth = 2.5;
+      const s = 118;
+      for (let y = 0, row = 0; y < h + s; y += s, row++) for (let x = (row % 2) * (s / 2); x < w + s; x += s) { c.beginPath(); c.arc(x, y, s / 2 - 4, 0, 7); c.stroke(); }
+    },
+
+    kaabaNight(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#04050d"], [0.55, "#10143a"], [0.9, "#2b2350"], [1, "#3a2c55"]]); c.fillRect(0, 0, w, h);
+      stars(c, w, h, 190, 11, h * 0.62, true);
+      crescent(c, w - 74, 84, 30, "#f6efd2", "rgba(255,240,190,.3)");
+      const base = h - 98;
+      c.fillStyle = lin(c, 0, base - 50, 0, h, [[0, "#1d1b3a"], [1, "#09090f"]]); c.fillRect(0, base - 40, w, h);
+      minaret(c, 150, base - 30, 360, 22, "#0a0b17", "#e9c35c", "rgba(255,220,130,.8)");
+      minaret(c, w - 150, base - 30, 360, 22, "#0a0b17", "#e9c35c", "rgba(255,220,130,.8)");
+      minaret(c, 60, base - 30, 280, 18, "#0c0d1a", "#e9c35c", "rgba(255,220,130,.6)");
+      minaret(c, w - 60, base - 30, 280, 18, "#0c0d1a", "#e9c35c", "rgba(255,220,130,.6)");
+      c.fillStyle = rad(c, w / 2, base - 130, 10, 360, [[0, "rgba(255,226,150,.30)"], [1, "rgba(255,226,150,0)"]]);
+      c.fillRect(0, base - 500, w, 640);
+      crowd(c, w / 2, base + 24, 190, 520, 7, 5, "#f3efe4");
+      kaaba(c, w / 2 - 20, base + 4, 1);
+    },
+    kaabaDawn(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#4f4a86"], [0.45, "#d47f8d"], [0.8, "#f7b47b"], [1, "#fbd9a0"]]); c.fillRect(0, 0, w, h);
+      const base = h - 98;
+      c.fillStyle = rad(c, w * 0.3, base - 40, 0, 560, [[0, "rgba(255,236,176,.95)"], [0.25, "rgba(255,206,130,.5)"], [1, "rgba(255,190,120,0)"]]); c.fillRect(0, 0, w, h);
+      c.fillStyle = "#fff1c4"; c.beginPath(); c.arc(w * 0.3, base - 40, 46, 0, 7); c.fill();
+      c.fillStyle = "#2c2442"; c.fillRect(0, base - 40, w, h);
+      minaret(c, 130, base - 30, 360, 22, "#3a2f56", "#f2c76b");
+      minaret(c, w - 130, base - 30, 360, 22, "#3a2f56", "#f2c76b");
+      minaret(c, 50, base - 30, 270, 17, "#3f3460", "#f2c76b");
+      minaret(c, w - 50, base - 30, 270, 17, "#3f3460", "#f2c76b");
+      crowd(c, w / 2, base + 24, 190, 520, 7, 9, "#fff7e6");
+      kaaba(c, w / 2 + 20, base + 4, 1);
+    },
+    nabawi(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#173a47"], [0.42, "#3f6f68"], [0.72, "#e3b36a"], [1, "#f4d189"]]); c.fillRect(0, 0, w, h);
+      stars(c, w, h, 60, 3, h * 0.35, false);
+      const base = h - 70;
+      c.fillStyle = rad(c, w / 2, base - 140, 0, 520, [[0, "rgba(255,225,150,.75)"], [1, "rgba(255,225,150,0)"]]); c.fillRect(0, base - 700, w, 900);
+      const dark = "#15292b";
+      minaret(c, 120, base, 470, 28, dark, "#e9c35c"); minaret(c, w - 120, base, 470, 28, dark, "#e9c35c");
+      minaret(c, 250, base, 380, 24, "#1b3335", "#e9c35c"); minaret(c, w - 250, base, 380, 24, "#1b3335", "#e9c35c");
+      c.fillStyle = dark; c.fillRect(0, base - 90, w, 200);
+      c.fillStyle = "#1b3335"; c.fillRect(w / 2 - 250, base - 150, 500, 100);
+      arches(c, w / 2 - 250, base - 130, 500, 80, 11, "rgba(255,210,120,.55)");
+      c.fillStyle = "#1b3335"; c.fillRect(w / 2 - 105, base - 215, 210, 70);
+      dome(c, w / 2, base - 210, 98, lin(c, w / 2 - 98, 0, w / 2 + 98, 0, [[0, "#2c8a58"], [0.55, "#43b177"], [1, "#1c6a44"]]), "rgba(255,230,160,.8)");
+      finial(c, w / 2, base - 210 - 98 * 1.62, 1.1, "#f0cb6a");
+      dome(c, w / 2 - 170, base - 150, 50, "#1b3a3a");
+      dome(c, w / 2 + 170, base - 150, 50, "#1b3a3a");
+      arches(c, 0, base - 70, w, 70, 26, "rgba(255,210,120,.35)");
+    },
+    nabawiNight(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#050914"], [0.6, "#0f1d3d"], [1, "#1b3153"]]); c.fillRect(0, 0, w, h);
+      stars(c, w, h, 210, 21, h * 0.65, true);
+      crescent(c, w - 74, 84, 26, "#f6efd2", "rgba(255,240,190,.26)");
+      const base = h - 70;
+      c.fillStyle = rad(c, w / 2, base - 220, 0, 480, [[0, "rgba(120,255,190,.32)"], [0.5, "rgba(70,200,140,.12)"], [1, "rgba(70,200,140,0)"]]); c.fillRect(0, base - 750, w, 950);
+      const dark = "#070d1a";
+      minaret(c, 120, base, 470, 28, dark, "#e9c35c", "rgba(255,220,130,.85)"); minaret(c, w - 120, base, 470, 28, dark, "#e9c35c", "rgba(255,220,130,.85)");
+      minaret(c, 250, base, 380, 24, "#0a1122", "#e9c35c", "rgba(255,220,130,.7)"); minaret(c, w - 250, base, 380, 24, "#0a1122", "#e9c35c", "rgba(255,220,130,.7)");
+      c.fillStyle = dark; c.fillRect(0, base - 90, w, 200);
+      c.fillStyle = "#0a1122"; c.fillRect(w / 2 - 250, base - 150, 500, 100);
+      arches(c, w / 2 - 250, base - 130, 500, 80, 11, "rgba(255,205,110,.8)");
+      c.fillStyle = "#0a1122"; c.fillRect(w / 2 - 105, base - 215, 210, 70);
+      dome(c, w / 2, base - 210, 98, lin(c, w / 2 - 98, 0, w / 2 + 98, 0, [[0, "#1f7a4d"], [0.5, "#3fd28f"], [1, "#145a38"]]), "rgba(190,255,220,.8)");
+      finial(c, w / 2, base - 210 - 98 * 1.62, 1.1, "#f4d77f");
+      dome(c, w / 2 - 170, base - 150, 50, "#0d1a2c"); dome(c, w / 2 + 170, base - 150, 50, "#0d1a2c");
+      arches(c, 0, base - 70, w, 70, 26, "rgba(255,200,100,.55)");
+    },
+    skyline(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#3a2a5c"], [0.4, "#c9566e"], [0.7, "#f59b4d"], [1, "#ffd27a"]]); c.fillRect(0, 0, w, h);
+      const base = h - 60;
+      c.fillStyle = rad(c, w * 0.62, base - 200, 0, 640, [[0, "rgba(255,240,190,.95)"], [0.2, "rgba(255,210,120,.55)"], [1, "rgba(255,170,90,0)"]]); c.fillRect(0, 0, w, h);
+      c.fillStyle = "#fff4cf"; c.beginPath(); c.arc(w * 0.62, base - 200, 74, 0, 7); c.fill();
+      c.fillStyle = "rgba(60,30,60,.85)";
+      const r = mulberry(8);
+      for (let i = 0; i < 7; i++) { const bx = 120 + r() * 800, by = 160 + r() * 160; c.beginPath(); c.moveTo(bx, by); c.quadraticCurveTo(bx + 10, by - 8, bx + 20, by); c.quadraticCurveTo(bx + 30, by - 8, bx + 40, by); c.quadraticCurveTo(bx + 30, by - 3, bx + 20, by + 3); c.quadraticCurveTo(bx + 10, by - 3, bx, by); c.fill(); }
+      const back = "#7a3f66", mid = "#432a52", front = "#1b1230";
+      c.fillStyle = back; c.fillRect(0, base - 40, w, 200);
+      dome(c, 220, base - 40, 70, back); dome(c, 860, base - 40, 70, back);
+      minaret(c, 340, base - 40, 300, 20, back);
+      c.fillStyle = mid; c.fillRect(0, base - 20, w, 200);
+      dome(c, w / 2, base - 20, 150, mid); finial(c, w / 2, base - 20 - 150 * 1.62, 1.2, "#f3c46a");
+      dome(c, w / 2 - 230, base - 20, 80, mid); dome(c, w / 2 + 230, base - 20, 80, mid);
+      minaret(c, 130, base - 20, 440, 26, mid, "#f3c46a"); minaret(c, w - 130, base - 20, 440, 26, mid, "#f3c46a");
+      c.fillStyle = front; c.fillRect(0, base + 10, w, 200);
+      arches(c, 0, base + 10, w, 50, 20, "rgba(255,190,100,.3)");
+    },
+    crescent(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, w, h, [[0, "#0b1245"], [0.55, "#27347f"], [1, "#5b5aa8"]]); c.fillRect(0, 0, w, h);
+      stars(c, w, h, 220, 31, h, true);
+      crescent(c, w * 0.5, 178, 92, "#fff4cf", "rgba(255,236,170,.34)");
+      [[0.18, 0.09, 10], [0.82, 0.1, 9], [0.3, 0.2, 6], [0.72, 0.22, 7]].forEach(([x, y, s]) => {
+        c.fillStyle = "#fff"; c.beginPath();
+        for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4, rr_ = k % 2 ? s * 0.35 : s * 1.6; c.lineTo(w * x + Math.cos(a) * rr_, h * y + Math.sin(a) * rr_); }
+        c.closePath(); c.fill();
+      });
+      c.fillStyle = "rgba(255,255,255,.09)";
+      for (let i = 0; i < 6; i++) { c.beginPath(); c.ellipse(120 + i * 190, h - 110 + (i % 2) * 40, 220, 38, 0, 0, 7); c.fill(); }
+      ridge(c, w, h - 40, 40, 0.5, "#0b1033", 77, 6);
+    },
+    mountain(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#5c4a8d"], [0.4, "#e08aa0"], [0.7, "#ffc08a"], [1, "#ffe3b0"]]); c.fillRect(0, 0, w, h);
+      const sy = h - 330;
+      c.fillStyle = rad(c, w * 0.7, sy, 0, 460, [[0, "rgba(255,246,210,1)"], [0.25, "rgba(255,226,160,.6)"], [1, "rgba(255,200,140,0)"]]); c.fillRect(0, 0, w, h);
+      c.fillStyle = "#fffbe8"; c.beginPath(); c.arc(w * 0.7, sy, 60, 0, 7); c.fill();
+      [["#c27b9a", 270, 150, 1], ["#9a6a97", 190, 120, 2], ["#6b5489", 120, 100, 3], ["#3e3567", 55, 70, 4]].forEach(([col, off, amp, sd]) => ridge(c, w, h - off, amp, 0.55, col, sd * 17, 8));
+      fog(c, w, h - 230, 60, "rgba(255,220,200,.35)");
+      c.fillStyle = "#201a3f"; c.fillRect(0, h - 36, w, 80);
+    },
+    forest(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#a9c9bd"], [0.5, "#d4e4d2"], [1, "#7fa68a"]]); c.fillRect(0, 0, w, h);
+      c.fillStyle = rad(c, w * 0.3, h * 0.3, 0, 420, [[0, "rgba(255,255,230,.85)"], [1, "rgba(255,255,230,0)"]]); c.fillRect(0, 0, w, h);
+      ridge(c, w, h - 360, 110, 0.55, "#8cb09b", 5, 8);
+      fog(c, w, h - 330, 50, "rgba(235,245,235,.7)");
+      ridge(c, w, h - 280, 90, 0.55, "#5f8f77", 9, 8);
+      pines(c, w, h - 230, 150, "#3d6b57", 4, 40);
+      fog(c, w, h - 200, 46, "rgba(220,238,225,.55)");
+      pines(c, w, h - 120, 230, "#244f40", 6, 52);
+      pines(c, w, h - 40, 320, "#12342a", 8, 70);
+    },
+    dunes(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#552b57"], [0.35, "#d9566b"], [0.65, "#fba15a"], [1, "#ffd592"]]); c.fillRect(0, 0, w, h);
+      const sy = h - 360;
+      c.fillStyle = rad(c, w * 0.35, sy, 0, 520, [[0, "rgba(255,244,200,1)"], [0.25, "rgba(255,214,140,.6)"], [1, "rgba(255,180,100,0)"]]); c.fillRect(0, 0, w, h);
+      c.fillStyle = "#fff6d6"; c.beginPath(); c.arc(w * 0.35, sy, 66, 0, 7); c.fill();
+      [["#c9744f", 300, 70, 0.0035], ["#a9573f", 220, 90, 0.0028], ["#7d3d34", 140, 80, 0.0042], ["#4b2230", 60, 60, 0.0031]].forEach(([col, off, amp, f], i) => {
+        c.fillStyle = col; c.beginPath(); c.moveTo(0, h);
+        for (let x = 0; x <= w; x += 8) c.lineTo(x, h - off - Math.sin(x * f * 2.3 + i * 2) * amp - Math.sin(x * f * 5.1 + i) * amp * 0.25);
+        c.lineTo(w, h); c.closePath(); c.fill();
+      });
+    },
+    sea(c, w, h) {
+      const hz = h - 330;
+      c.fillStyle = lin(c, 0, 0, 0, hz, [[0, "#2d3a7a"], [0.55, "#c46a8e"], [1, "#ffc98a"]]); c.fillRect(0, 0, w, hz);
+      c.fillStyle = lin(c, 0, hz, 0, h, [[0, "#f0a577"], [0.18, "#3b5d86"], [1, "#0f2a4a"]]); c.fillRect(0, hz, w, h - hz);
+      c.fillStyle = rad(c, w / 2, hz, 0, 420, [[0, "rgba(255,244,200,.95)"], [0.3, "rgba(255,210,140,.45)"], [1, "rgba(255,180,100,0)"]]); c.fillRect(0, hz - 420, w, 420);
+      c.fillStyle = "#fff4cf"; c.beginPath(); c.arc(w / 2, hz, 62, Math.PI, 0); c.fill();
+      const r = mulberry(14);
+      for (let i = 0; i < 70; i++) {
+        const y = hz + 6 + Math.pow(r(), 1.7) * (h - hz - 10), spread = 40 + (y - hz) * 0.9;
+        const x = w / 2 + (r() - 0.5) * spread * 2, len = 30 + (y - hz) * 0.6 * r();
+        c.fillStyle = `rgba(255,232,170,${0.55 - (y - hz) / (h - hz) * 0.4})`; c.fillRect(x - len / 2, y, len, 2 + (y - hz) / 80);
+      }
+      c.fillStyle = "rgba(255,255,255,.08)";
+      for (let i = 0; i < 22; i++) { const y = hz + 20 + i * 14 + r() * 6; c.fillRect(r() * w * 0.4, y, 120 + r() * 340, 1.6); c.fillRect(w * 0.5 + r() * w * 0.4, y, 120 + r() * 300, 1.6); }
+    },
+    milky(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, w, h, [[0, "#03040c"], [0.5, "#101a3c"], [1, "#2a1f4a"]]); c.fillRect(0, 0, w, h);
+      const r = mulberry(99);
+      c.save(); c.translate(w * 0.5, h * 0.42); c.rotate(-0.55);
+      c.fillStyle = rad(c, 0, 0, 0, w * 0.75, [[0, "rgba(190,170,255,.34)"], [0.5, "rgba(120,110,220,.14)"], [1, "rgba(120,110,220,0)"]]);
+      c.scale(1, 0.26); c.beginPath(); c.arc(0, 0, w * 0.8, 0, 7); c.fill(); c.restore();
+      for (let i = 0; i < 900; i++) {
+        const t = (r() - 0.5) * 2 * w * 0.9, off = (r() + r() + r() - 1.5) * 150;
+        const x = w * 0.5 + t * Math.cos(-0.55) - off * Math.sin(-0.55) * 0.9, y = h * 0.42 + t * Math.sin(-0.55) + off * Math.cos(-0.55) * 0.9;
+        c.fillStyle = `rgba(255,255,255,${0.2 + r() * 0.7})`; c.beginPath(); c.arc(x, y, r() > 0.96 ? 1.8 : 0.9, 0, 7); c.fill();
+      }
+      stars(c, w, h, 150, 40, h, true);
+      ridge(c, w, h - 36, 60, 0.55, "#06070f", 3, 7);
+      pines(c, w, h - 6, 120, "#030409", 12, 46);
+    },
+    meadow(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#3a84d6"], [0.55, "#78b2e6"], [1, "#bfe0ee"]]); c.fillRect(0, 0, w, h);
+      c.fillStyle = rad(c, w * 0.8, h * 0.12, 0, 380, [[0, "rgba(255,255,230,.9)"], [1, "rgba(255,255,230,0)"]]); c.fillRect(0, 0, w, h);
+      const r = mulberry(6);
+      for (let i = 0; i < 5; i++) {
+        const x = r() * w, y = 60 + r() * (h - 560), s = 50 + r() * 60;
+        c.fillStyle = "rgba(255,255,255,.38)";
+        for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(x + (k - 2.5) * s * 0.42, y + Math.sin(k * 1.7) * s * 0.18, s * (0.28 + (k % 3) * 0.1), 0, 7); c.fill(); }
+      }
+      [["#9fd07a", 300, 90, 0.0024], ["#6cb35d", 210, 80, 0.0031], ["#3e8f48", 120, 70, 0.0027], ["#27683a", 40, 50, 0.004]].forEach(([col, off, amp, f], i) => {
+        c.fillStyle = col; c.beginPath(); c.moveTo(0, h);
+        for (let x = 0; x <= w; x += 8) c.lineTo(x, h - off - Math.sin(x * f * 2 + i * 1.9) * amp);
+        c.lineTo(w, h); c.closePath(); c.fill();
+      });
+      const fl = mulberry(12);
+      for (let i = 0; i < 70; i++) { c.fillStyle = ["#fff", "#ffd75e", "#ff8fb0"][i % 3]; c.beginPath(); c.arc(fl() * w, h - 20 - fl() * 150, 3.2, 0, 7); c.fill(); }
+    },
+    snow(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, 0, h, [[0, "#6aa6d8"], [0.55, "#cfe4f5"], [1, "#f4f9fd"]]); c.fillRect(0, 0, w, h);
+      const peaks = [[w * 0.28, h - 600, 340, "#e9f3fb", "#9db9d3"], [w * 0.72, h - 520, 300, "#e2eef8", "#9ab2cc"], [w * 0.5, h - 700, 420, "#f4f9ff", "#a9c2da"]];
+      peaks.forEach(([x, y, hw, lit, sh]) => {
+        c.fillStyle = sh; c.beginPath(); c.moveTo(x - hw, h - 200); c.lineTo(x - 20, y + 26); c.lineTo(x, y); c.lineTo(x + 40, y + 60); c.lineTo(x + hw * 1.1, h - 200); c.closePath(); c.fill();
+        c.fillStyle = lit; c.beginPath(); c.moveTo(x - hw, h - 200); c.lineTo(x - 20, y + 26); c.lineTo(x, y); c.lineTo(x - 60, h - 200); c.closePath(); c.fill();
+      });
+      fog(c, w, h - 210, 80, "rgba(255,255,255,.85)");
+      ridge(c, w, h - 120, 50, 0.55, "#dbe9f5", 4, 7);
+      c.fillStyle = "#f7fbff"; c.fillRect(0, h - 70, w, 90);
+      const r = mulberry(23);
+      for (let i = 0; i < 110; i++) { c.fillStyle = `rgba(255,255,255,${0.5 + r() * 0.5})`; c.beginPath(); c.arc(r() * w, r() * h, 1.2 + r() * 2.6, 0, 7); c.fill(); }
+    },
+    blossom(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, w, h, [[0, "#f6c9d6"], [0.5, "#f3dcd6"], [1, "#d8b5e0"]]); c.fillRect(0, 0, w, h);
+      const r = mulberry(4);
+      for (let i = 0; i < 26; i++) {
+        const x = r() * w, y = r() * h, s = 20 + r() * 80;
+        c.fillStyle = rad(c, x, y, 0, s, [[0, `rgba(255,255,255,${0.22 + r() * 0.2})`], [1, "rgba(255,255,255,0)"]]);
+        c.beginPath(); c.arc(x, y, s, 0, 7); c.fill();
+      }
+      c.strokeStyle = "#5b3b3a"; c.lineCap = "round";
+      const branch = (x0, y0, x1, y1, x2, y2, wd) => { c.lineWidth = wd; c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(x1, y1, x2, y2); c.stroke(); };
+      branch(w + 20, 40, w * 0.8, 110, w * 0.5, 50, 9);
+      branch(w * 0.8, 110, w * 0.74, 170, w * 0.62, 190, 5);
+      branch(w * 0.62, 70, w * 0.55, 20, w * 0.44, 12, 4);
+      branch(-20, h - 90, w * 0.2, h - 160, w * 0.34, h - 110, 8);
+      branch(w * 0.2, h - 160, w * 0.16, h - 230, w * 0.07, h - 250, 4);
+      const bl = mulberry(31);
+      const flower = (x, y, s) => {
+        for (let k = 0; k < 5; k++) { c.save(); c.translate(x, y); c.rotate((k * Math.PI * 2) / 5); c.fillStyle = "rgba(255,243,247,.95)"; c.beginPath(); c.ellipse(0, -s * 0.55, s * 0.36, s * 0.55, 0, 0, 7); c.fill(); c.restore(); }
+        c.fillStyle = "#ee9db4"; c.beginPath(); c.arc(x, y, s * 0.22, 0, 7); c.fill();
+      };
+      for (let i = 0; i < 46; i++) { const t = bl(); flower(w * (0.4 + t * 0.65), 40 + Math.sin(t * 4) * 40 + bl() * 120, 11 + bl() * 14); }
+      for (let i = 0; i < 26; i++) { const t = bl(); flower(w * (t * 0.38), h - 110 - bl() * 140, 11 + bl() * 14); }
+    },
+    emerald(c, w, h) {
+      c.fillStyle = lin(c, 0, 0, w, h, [[0, "#0d5a43"], [1, "#042a20"]]); c.fillRect(0, 0, w, h);
+      tile8(c, w, h, 150, "rgba(232,200,110,.30)", 2, "rgba(232,200,110,.45)");
+      c.fillStyle = rad(c, w / 2, h / 2, 60, Math.max(w, h) * 0.75, [[0, "rgba(8,60,44,.0)"], [1, "rgba(2,20,15,.65)"]]); c.fillRect(0, 0, w, h);
+    },
+  };
+
+  /* ------------------------------------------------------------------
+     the 20 card styles
+     ink = Arabic colour, sub = translation colour, ref = reference box
+     reserve = free strip at the bottom for the scene (text never covers it)
+  ------------------------------------------------------------------ */
+  const STYLES = [
+    { id: "sand",        name: "Sand & Gold",    paint: P.sand,       ink: "#2b2418", sub: "#3a3125", align: "right",  frame: "gold",     ref: "box",     refBg: "rgba(223,177,60,.16)", refInk: "#2b2418" },
+    { id: "white",       name: "Clean White",    paint: P.white,      ink: "#14141a", sub: "#2e2e36", align: "right",  frame: "",         ref: "divider", refInk: "#14141a" },
+    { id: "violet",      name: "Violet Dream",   paint: P.violet,     ink: "#ffffff", sub: "rgba(255,255,255,.94)", align: "right", frame: "", ref: "box", refBg: "rgba(255,255,255,.2)", refInk: "#ffffff" },
+    { id: "midnight",    name: "Midnight Gold",  paint: P.midnight,   ink: "#ffffff", sub: "rgba(255,255,255,.92)", align: "right", frame: "midnight", ref: "lines", refInk: "#d9b44a", line: "#d9b44a" },
+    { id: "ocean",       name: "Deep Teal",      paint: P.ocean,      ink: "#ffffff", sub: "rgba(255,255,255,.92)", align: "right", frame: "", ref: "glass", refInk: "#ffffff" },
+    { id: "kaabaNight",  name: "Kaaba at Night", paint: P.kaabaNight, ink: "#fff8e6", sub: "rgba(255,248,230,.92)", align: "center", ref: "pill", refInk: "#ffe9a8", reserve: 330, shade: 0.16 },
+    { id: "kaabaDawn",   name: "Kaaba at Dawn",  paint: P.kaabaDawn,  ink: "#ffffff", sub: "rgba(255,255,255,.95)", align: "center", ref: "pill", refInk: "#fff3c8", reserve: 330, shade: 0.34 },
+    { id: "nabawi",      name: "Masjid an-Nabawi", paint: P.nabawi,   ink: "#ffffff", sub: "rgba(255,255,255,.95)", align: "center", ref: "pill", refInk: "#ffefb8", reserve: 360, shade: 0.34 },
+    { id: "nabawiNight", name: "Green Dome Night", paint: P.nabawiNight, ink: "#f3fff8", sub: "rgba(243,255,248,.92)", align: "center", ref: "pill", refInk: "#b8ffd9", reserve: 360, shade: 0.12 },
+    { id: "skyline",     name: "Golden Skyline", paint: P.skyline,    ink: "#ffffff", sub: "rgba(255,255,255,.95)", align: "center", ref: "pill", refInk: "#ffe9a8", reserve: 330, shade: 0.3 },
+    { id: "crescent",    name: "Crescent Night", paint: P.crescent,   ink: "#ffffff", sub: "rgba(255,255,255,.92)", align: "center", ref: "pill", refInk: "#ffe9a8", reserve: 140, shade: 0.12, top: 330 },
+    { id: "mountain",    name: "Mountain Sunrise", paint: P.mountain, ink: "#ffffff", sub: "rgba(255,255,255,.96)", align: "center", ref: "pill", refInk: "#fff3d0", reserve: 330, shade: 0.34 },
+    { id: "forest",      name: "Misty Forest",   paint: P.forest,     ink: "#ffffff", sub: "rgba(255,255,255,.96)", align: "center", ref: "pill", refInk: "#ffffff", reserve: 340, shade: 0.5 },
+    { id: "dunes",       name: "Desert Dunes",   paint: P.dunes,      ink: "#ffffff", sub: "rgba(255,255,255,.96)", align: "center", ref: "pill", refInk: "#fff1c8", reserve: 320, shade: 0.32 },
+    { id: "sea",         name: "Calm Sea",       paint: P.sea,        ink: "#ffffff", sub: "rgba(255,255,255,.96)", align: "center", ref: "pill", refInk: "#ffeec2", reserve: 340, shade: 0.3 },
+    { id: "milky",       name: "Starry Night",   paint: P.milky,      ink: "#ffffff", sub: "rgba(255,255,255,.92)", align: "center", ref: "pill", refInk: "#d6d0ff", reserve: 100, shade: 0.1 },
+    { id: "meadow",      name: "Green Meadow",   paint: P.meadow,     ink: "#ffffff", sub: "#ffffff", align: "center", ref: "pill", refInk: "#ffffff", reserve: 300, shade: 0.36 },
+    { id: "snow",        name: "Snowy Peaks",    paint: P.snow,       ink: "#10243a", sub: "#1b3550", align: "center", ref: "pillLight", refInk: "#10243a", reserve: 260, shade: 0 },
+    { id: "blossom",     name: "Spring Blossom", paint: P.blossom,    ink: "#3a2230", sub: "#4a2f3e", align: "center", ref: "pillLight", refInk: "#3a2230", reserve: 260, shade: 0, top: 130 },
+    { id: "emerald",     name: "Emerald Pattern", paint: P.emerald,   ink: "#fff6dc", sub: "rgba(255,246,220,.94)", align: "center", frame: "emerald", ref: "lines", refInk: "#e8c86e", line: "#e8c86e" },
+  ];
+  // To use a real photo for any style, add   photo: "https://…/your-image.jpg"   to its line above
+  // (the image must allow cross-site use, e.g. Unsplash / Wikimedia, or be hosted on your own site).
+
+  /* ------------------------------------------------------------------
+     data for the verse that was tapped
+  ------------------------------------------------------------------ */
+  const transCache = new Map();
+
+  function surahMeta(n) {
+    try { return (state.surahs || []).find((s) => Number(s.number) === Number(n)) || null; } catch (e) { return null; }
+  }
+  function lang() {
+    try { return (store.getLanguage && store.getLanguage()) || "en"; } catch (e) { return "en"; }
+  }
+  function cleanArabicFromDom(el) {
+    if (!el) return "";
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll("button, .ruku, [class*='ruku']").forEach((n) => n.remove());
+    return clone.textContent.replace(/\s+/g, " ").trim();
+  }
+  function arabicFor(surah, ayah, fallbackEl) {
+    try {
+      const list = state.quran && state.quran[String(surah)];
+      const a = list && list[Number(ayah) - 1];
+      if (a && Number(a.number) === Number(ayah) && a.text) return String(a.text).replace(/\s+/g, " ").trim();
+    } catch (e) {}
+    return cleanArabicFromDom(fallbackEl);
+  }
+  function fetchTranslation(surah, ayah) {
+    const lg = lang(), key = surah + ":" + lg;
+    if (!transCache.has(key)) {
+      const p = Promise.resolve()
+        .then(() => api.getSurahTranslation(surah, lg))
+        .then((d) => {
+          const map = {};
+          ((d && d.ayahs) || []).forEach((x) => { map[Number(x.ayahNumber)] = String(x.translationText || x.translation || x.text || "").trim(); });
+          return map;
+        })
+        .catch(() => { transCache.delete(key); return null; });
+      transCache.set(key, p);
+    }
+    return transCache.get(key).then((m) => (m && m[Number(ayah)]) || "");
+  }
+
+  /** Gather what the card needs. `mode`: plain | trans | wbw */
+  function gather(mode, surah, ayah, el) {
+    const meta = surahMeta(surah);
+    const d = { mode, surah: Number(surah), ayah: Number(ayah), lang: lang(), arabic: "", translation: "", transPromise: null,
+      arabicName: (meta && meta.arabicName) || "", englishName: (meta && meta.name) || "" };
+    if (mode === "plain") {
+      d.arabic = arabicFor(surah, ayah, el && el.querySelector(".ayah__arabic"));
+    } else if (mode === "trans") {
+      d.arabic = arabicFor(surah, ayah, el && el.querySelector(".translation-row__arabic"));
+      const t = el && el.querySelector(".translation-row__text");
+      if (t) {
+        const clone = t.cloneNode(true);
+        clone.querySelectorAll(".tafsir-trigger, .tafsir-panel, .cp-btn, button").forEach((n) => n.remove());
+        d.translation = clone.textContent.replace(/\s+/g, " ").trim();
+      }
+      if (!d.translation) d.transPromise = fetchTranslation(surah, ayah);
+    } else {
+      d.arabic = arabicFor(surah, ayah, null);
+      d.transPromise = fetchTranslation(surah, ayah);
+    }
+    return d;
+  }
+
+  /* ------------------------------------------------------------------
+     fonts
+  ------------------------------------------------------------------ */
+  function arabicFont() {
+    try {
+      const f = getArabicFontById(store.getArabicFont());
+      return { stack: arabicFontStack(f), weight: f.weight || 400 };
+    } catch (e) {
+      return { stack: "'Amiri Quran','Scheherazade New',serif", weight: 400 };
+    }
+  }
+  function transFont(lg) {
+    if (lg === "ur") return { stack: "'Noto Nastaliq Urdu','Jameel Noori Nastaleeq','Scheherazade New',serif", rtl: true, lh: 2.05, size: 0.92 };
+    return { stack: (getComputedStyle(document.body).fontFamily || "system-ui, sans-serif"), rtl: false, lh: 1.55, size: 1 };
+  }
+  async function loadFonts(af, tf, d) {
+    try {
+      await Promise.all([
+        document.fonts.load(`${af.weight} 40px ${af.stack}`, d.arabic + d.arabicName),
+        d.translation ? document.fonts.load(`34px ${tf.stack}`, d.translation) : null,
+      ]);
+    } catch (e) {}
+  }
+
+  /* ------------------------------------------------------------------
+     card builder  ->  returns a <canvas>
+  ------------------------------------------------------------------ */
+  const MARK_ONLY = /^[^\u0621-\u064A\u0671-\u06D3]+$/;
+  function arWords(text) {
+    const raw = text.split(/\s+/).filter(Boolean), out = [];
+    raw.forEach((w) => {
+      if (out.length && MARK_ONLY.test(w)) out[out.length - 1] += " " + w; else out.push(w);
+    });
+    return out;
+  }
+  function wrap(c, words, maxW) {
+    const lines = []; let cur = "";
+    words.forEach((w) => {
+      const t = cur ? cur + " " + w : w;
+      if (!cur || c.measureText(t).width <= maxW) cur = t; else { lines.push(cur); cur = w; }
+    });
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
+  const imgCache = new Map();
+  function loadImg(url) {
+    if (!imgCache.has(url)) {
+      imgCache.set(url, new Promise((res) => {
+        const im = new Image(); im.crossOrigin = "anonymous";
+        im.onload = () => res(im); im.onerror = () => res(null); im.src = url;
+      }));
+    }
+    return imgCache.get(url);
+  }
+
+  async function buildCard(d, opts, st, outW) {
+    const af = arabicFont(), tf = transFont(d.lang);
+    const showAr = opts.arabic || d.mode === "plain";
+    const showTr = d.mode !== "plain" && opts.trans && !!d.translation;
+    await loadFonts(af, tf, d);
+    const photo = st.photo ? await loadImg(st.photo) : null;
+
+    const scratch = document.createElement("canvas").getContext("2d");
+    const pad = st.frame === "midnight" ? 96 : st.frame ? 92 : 84;
+    const innerW = W0 - pad * 2 - (st.frame === "midnight" ? 56 : 0);
+    const reserve = st.reserve || 0;
+    const refText = `${d.arabicName || "سُورَة"} ـ ${arDigits(d.ayah)}`;
+    const refH = st.ref === "glass" ? 140 : st.ref === "divider" ? 90 : 92;
+
+    // choose the largest Arabic size that keeps the card reasonably tall
+    let fs = 62, aLines = [], aLH = 0, aH = 0;
+    const words = arWords(d.arabic);
+    const sub = (st.frame === "midnight" ? 0 : 0);
+    for (; fs >= 34; fs -= 2) {
+      scratch.font = `${af.weight} ${fs}px ${af.stack}`; scratch.direction = "rtl";
+      aLines = wrap(scratch, words, innerW - sub);
+      aLH = fs * 1.95; aH = aLines.length * aLH;
+      if (aH <= (showTr ? 760 : 1000)) break;
+    }
+    const tfs = Math.round(Math.max(26, Math.min(36, fs * 0.56)) * tf.size);
+    let tLines = [], tLH = tfs * tf.lh, tH = 0;
+    if (showTr) {
+      scratch.font = `${tfs}px ${tf.stack}`; scratch.direction = tf.rtl ? "rtl" : "ltr";
+      tLines = wrap(scratch, d.translation.split(/\s+/), innerW);
+      tH = tLines.length * tLH;
+    }
+    const gap = showAr && showTr ? 46 : 0;
+    const body = (showAr ? aH : 0) + gap + tH + (showAr || showTr ? 54 : 0) + refH;
+    const top = st.top || 0;
+    const H = Math.max(W0, Math.ceil(pad + top + body + pad + reserve));
+
+    const u = outW / W0;
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(outW); cv.height = Math.round(H * u);
+    const c = cv.getContext("2d");
+    c.scale(u, u);
+
+    // background
+    st.paint(c, W0, H);
+    if (photo) {
+      const s = Math.max(W0 / photo.width, H / photo.height);
+      c.drawImage(photo, (W0 - photo.width * s) / 2, (H - photo.height * s) / 2, photo.width * s, photo.height * s);
+    }
+    if (st.shade) {
+      c.fillStyle = lin(c, 0, 0, 0, H - reserve, [[0, `rgba(0,0,0,${st.shade * 0.8})`], [0.5, `rgba(0,0,0,${st.shade})`], [1, `rgba(0,0,0,${st.shade * 0.6})`]]);
+      c.fillRect(0, 0, W0, H);
+    }
+
+    // frames
+    if (st.frame === "gold") {
+      c.strokeStyle = "#d4af37"; c.lineWidth = 7; rr(c, 22, 22, W0 - 44, H - 44, 46); c.stroke();
+    } else if (st.frame === "midnight") {
+      c.strokeStyle = "#d4af37"; c.lineWidth = 6; rr(c, 6, 6, W0 - 12, H - 12, 44); c.stroke();
+    } else if (st.frame === "emerald") {
+      c.strokeStyle = "rgba(232,200,110,.9)"; c.lineWidth = 4; rr(c, 30, 30, W0 - 60, H - 60, 34); c.stroke();
+      c.strokeStyle = "rgba(232,200,110,.4)"; c.lineWidth = 2; rr(c, 46, 46, W0 - 92, H - 92, 24); c.stroke();
+    }
+
+    // text block, vertically centred in the free area
+    const free = H - reserve - top;
+    let y = top + Math.max(pad, (free - body) / 2);
+    const cx = W0 / 2;
+    const ar = st.align === "right";
+    c.shadowColor = st.shade || st.reserve ? "rgba(0,0,0,.35)" : "transparent";
+    c.shadowBlur = st.shade ? 10 : 0;
+
+    if (showAr) {
+      const boxTop = y - 24;
+      if (st.frame === "midnight") {
+        c.shadowColor = "transparent";
+        c.strokeStyle = "rgba(212,175,55,.85)"; c.lineWidth = 2.5;
+        rr(c, pad - 6, boxTop, W0 - (pad - 6) * 2, aH + 48, 14); c.stroke();
+        c.shadowColor = st.shade ? "rgba(0,0,0,.35)" : "transparent";
+      }
+      c.font = `${af.weight} ${fs}px ${af.stack}`;
+      c.fillStyle = st.ink; c.direction = "rtl"; c.textBaseline = "alphabetic";
+      c.textAlign = ar ? "right" : "center";
+      const x = ar ? W0 - pad - (st.frame === "midnight" ? 28 : 0) : cx;
+      aLines.forEach((ln, i) => c.fillText(ln, x, y + i * aLH + aLH * 0.72));
+      y += aH + gap;
+    }
+    if (showTr) {
+      c.font = `${tfs}px ${tf.stack}`; c.fillStyle = st.sub;
+      c.direction = tf.rtl ? "rtl" : "ltr";
+      const right = tf.rtl && ar;
+      c.textAlign = ar ? (tf.rtl ? "right" : "left") : "center";
+      const x = ar ? (tf.rtl ? W0 - pad : pad) : cx;
+      tLines.forEach((ln, i) => c.fillText(ln, x, y + i * tLH + tLH * 0.74));
+      y += tH;
+    }
+    c.shadowColor = "transparent"; c.shadowBlur = 0;
+
+    // reference (surah – ayah)
+    y += showAr || showTr ? 54 : 0;
+    c.direction = "rtl"; c.textAlign = "center"; c.textBaseline = "middle";
+    const refFont = `${af.weight === 400 ? 700 : af.weight} 36px ${af.stack}`;
+    c.font = refFont;
+    if (st.ref === "box") {
+      c.fillStyle = st.refBg; rr(c, pad, y, W0 - pad * 2, refH - 8, 20); c.fill();
+      c.fillStyle = st.refInk; c.fillText(refText, cx, y + (refH - 8) / 2 + 2);
+    } else if (st.ref === "divider") {
+      c.fillStyle = "rgba(0,0,0,.12)"; c.fillRect(pad, y + 6, W0 - pad * 2, 2);
+      c.fillStyle = st.refInk; c.fillText(refText, cx, y + 52);
+    } else if (st.ref === "lines") {
+      const tw = c.measureText(refText).width;
+      c.fillStyle = st.refInk; c.fillText(refText, cx, y + 40);
+      c.fillStyle = st.line;
+      c.fillRect(pad, y + 40, Math.max(60, (W0 - pad * 2 - tw) / 2 - 36), 3);
+      c.fillRect(W0 - pad - Math.max(60, (W0 - pad * 2 - tw) / 2 - 36), y + 40, Math.max(60, (W0 - pad * 2 - tw) / 2 - 36), 3);
+    } else if (st.ref === "glass") {
+      c.fillStyle = "rgba(255,255,255,.16)"; rr(c, pad, y - 8, W0 - pad * 2, refH, 24); c.fill();
+      c.strokeStyle = "rgba(255,255,255,.38)"; c.lineWidth = 2.5; rr(c, pad, y - 8, W0 - pad * 2, refH, 24); c.stroke();
+      c.fillStyle = st.refInk; c.fillText(d.arabicName || "", cx, y + 34);
+      c.font = `500 32px ${transFont("en").stack}`; c.direction = "ltr";
+      c.fillText(`${d.surah}:${d.ayah}`, cx, y + 90);
+    } else {
+      // pill
+      const tw = c.measureText(refText).width + 96;
+      const light = st.ref === "pillLight";
+      c.fillStyle = light ? "rgba(255,255,255,.62)" : "rgba(0,0,0,.26)";
+      rr(c, cx - tw / 2, y + 4, tw, 76, 38); c.fill();
+      c.strokeStyle = light ? "rgba(255,255,255,.9)" : "rgba(255,255,255,.34)"; c.lineWidth = 2; rr(c, cx - tw / 2, y + 4, tw, 76, 38); c.stroke();
+      c.fillStyle = st.refInk; c.fillText(refText, cx, y + 44);
+    }
+    return cv;
+  }
+
+  /* little swatch for the style row */
+  const thumbCache = new Map();
+  function thumb(st) {
+    if (thumbCache.has(st.id)) return thumbCache.get(st.id);
+    const S = 168, cv = document.createElement("canvas");
+    cv.width = S; cv.height = S;
+    const c = cv.getContext("2d");
+    c.save(); c.scale(S / W0, S / W0); st.paint(c, W0, W0); c.restore();
+    if (st.shade) { c.fillStyle = `rgba(0,0,0,${st.shade * 0.8})`; c.fillRect(0, 0, S, S); }
+    if (st.frame === "gold") { c.strokeStyle = "#d4af37"; c.lineWidth = 3; rr(c, 7, 7, S - 14, S - 14, 14); c.stroke(); }
+    if (st.frame === "midnight") { c.strokeStyle = "#d4af37"; c.lineWidth = 3; rr(c, 3, 3, S - 6, S - 6, 12); c.stroke(); }
+    if (st.frame === "emerald") { c.strokeStyle = "rgba(232,200,110,.9)"; c.lineWidth = 2; rr(c, 9, 9, S - 18, S - 18, 10); c.stroke(); }
+    const ink = st.ink;
+    c.fillStyle = ink; c.globalAlpha = 0.95;
+    const ay = S * (st.reserve ? 0.27 : 0.36);
+    const bars = st.align === "right" ? [[S * 0.2, S * 0.8], [S * 0.28, S * 0.8]] : [[S * 0.22, S * 0.78], [S * 0.3, S * 0.7]];
+    bars.forEach(([a, b], i) => { rr(c, a, ay + i * 13, b - a, 5, 2.5); c.fill(); });
+    c.globalAlpha = 0.55; rr(c, S * 0.3, ay + 34, S * 0.4, 4, 2); c.fill();
+    c.globalAlpha = 1;
+    c.fillStyle = st.refInk; c.globalAlpha = 0.9; rr(c, S * 0.33, ay + 52, S * 0.34, 8, 4); c.fill();
+    c.globalAlpha = 1;
+    const url = cv.toDataURL("image/png");
+    thumbCache.set(st.id, url);
+    return url;
+  }
+
+  /* ------------------------------------------------------------------
+     the sheet
+  ------------------------------------------------------------------ */
+  let S = null;   // the open sheet, if any
+
+  function opts() {
+    return { arabic: lsGet(KEY.arabic, "1") !== "0", trans: lsGet(KEY.trans, "0") === "1" };
+  }
+  function currentStyle() {
+    const id = lsGet(KEY.style, STYLES[0].id);
+    return STYLES.find((s) => s.id === id) || STYLES[0];
+  }
+
+  // small message that sits inside the sheet (the site's own toast would appear behind it)
+  function say(msg) {
+    if (!S) return;
+    const t = document.createElement("div");
+    t.className = "sv-toast"; t.setAttribute("role", "status"); t.textContent = msg;
+    S.el.appendChild(t);
+    requestAnimationFrame(() => t.classList.add("is-in"));
+    setTimeout(() => { t.classList.remove("is-in"); setTimeout(() => t.remove(), 260); }, 2000);
+  }
+
+  function closeSheet() {
+    if (!S) return;
+    const s = S; S = null;
+    s.el.classList.remove("is-open");
+    document.documentElement.classList.remove("sv-lock");
+    document.removeEventListener("keydown", s.onKey);
+    if (s.cleanup) s.cleanup();
+    setTimeout(() => s.el.remove(), 360);
+  }
+
+  function openSheet(d) {
+    closeSheet();
+    const app = document.getElementById("app") || document.body;
+    const plain = d.mode === "plain";
+    const tl = LANG_NAME[d.lang] || "Translation";
+    const o = opts();
+
+    const el = document.createElement("div");
+    el.className = "sv-overlay";
+    el.innerHTML = `
+      <div class="sv-sheet" role="dialog" aria-modal="true" aria-label="Share verse">
+        <div class="sv-grab" aria-hidden="true"><i></i></div>
+        <div class="sv-head">
+          <button type="button" class="sv-iconbtn" data-sv-close aria-label="Close">${ICON.close}</button>
+          <h2>Share Verse</h2>
+          <button type="button" class="sv-iconbtn" data-sv-send aria-label="Send as picture" title="Send">${ICON.plane}</button>
+        </div>
+        <div class="sv-body">
+          <div class="sv-preview" id="sv-preview"><div class="sv-skel"></div></div>
+          ${plain ? "" : `
+          <div class="sv-label">INCLUDE</div>
+          <div class="sv-rows">
+            <div class="sv-row" data-sv-row="arabic"><span>Arabic</span>${sw(o.arabic)}</div>
+            <div class="sv-row" data-sv-row="trans"><span>${tl} Translation</span>${sw(o.trans)}</div>
+          </div>`}
+          <div class="sv-label">STYLE</div>
+          <div class="sv-styles" id="sv-styles">
+            ${STYLES.map((s) => `<button type="button" class="sv-style" data-sv-style="${s.id}" aria-label="${s.name}" title="${s.name}"><img alt="" src="${thumb(s)}"></button>`).join("")}
+          </div>
+        </div>
+      </div>`;
+    function sw(on) {
+      return `<button type="button" class="sv-switch" role="switch" aria-checked="${on}"><span class="sv-knob"></span></button>`;
+    }
+    app.appendChild(el);
+    document.documentElement.classList.add("sv-lock");
+    requestAnimationFrame(() => el.classList.add("is-open"));
+
+    S = { el, d, token: 0, busy: false, onKey: (e) => { if (e.key === "Escape") closeSheet(); } };
+    document.addEventListener("keydown", S.onKey);
+
+    const markStyle = () => {
+      const id = currentStyle().id;
+      el.querySelectorAll(".sv-style").forEach((b) => b.classList.toggle("is-on", b.dataset.svStyle === id));
+    };
+    markStyle();
+    const active = el.querySelector(".sv-style.is-on");
+    if (active) {
+      const row = active.parentElement;   // scroll the row sideways only, never the sheet itself
+      row.scrollLeft += active.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - active.offsetWidth) / 2;
+    }
+
+    // translation for word-by-word (and any row that had none) arrives later
+    if (d.transPromise) {
+      d.transPromise.then((t) => {
+        if (!S || S.d !== d) return;
+        d.transPromise = null;
+        d.translation = t || "";
+        if (!t && opts().trans && !plain) say("Translation isn't available right now");
+        render();
+      });
+    }
+
+    function render() {
+      if (!S) return;
+      const my = ++S.token, host = el.querySelector("#sv-preview");
+      const w = Math.min(W0, Math.round((host.clientWidth || 340) * Math.min(2, window.devicePixelRatio || 1)));
+      buildCard(d, opts(), currentStyle(), w).then((cv) => {
+        if (!S || my !== S.token) return;
+        cv.className = "sv-canvas";
+        host.replaceChildren(cv);
+      });
+    }
+    render();
+
+    /* ---- events ---- */
+    const setRow = (row, next) => {
+      const key = row.dataset.svRow, cur = opts(), other = key === "arabic" ? "trans" : "arabic";
+      if (!next && !cur[other]) { say("Keep at least one option on"); return false; }
+      lsSet(KEY[key], next ? "1" : "0");
+      row.querySelector(".sv-switch").setAttribute("aria-checked", String(next));
+      render();
+      return true;
+    };
+    el.addEventListener("click", (e) => {
+      if (e.target === el || e.target.closest("[data-sv-close]")) { closeSheet(); return; }
+      const send = e.target.closest("[data-sv-send]");
+      if (send) { sendCard(send); return; }
+      const sb = e.target.closest("[data-sv-style]");
+      if (sb) { lsSet(KEY.style, sb.dataset.svStyle); markStyle(); render(); return; }
+      const row = e.target.closest("[data-sv-row]");
+      if (row && !e.target.closest(".sv-switch")) setRow(row, !opts()[row.dataset.svRow]);   // tap on the label / row
+    });
+
+    // the switch itself: tap it, or press and slide it left / right (colour follows the knob)
+    el.querySelectorAll(".sv-switch").forEach((swEl) => {
+      const row = swEl.closest("[data-sv-row]");
+      let id = null, x0 = 0, p0 = 0, p = 0, moved = false, travel = 20;
+      swEl.addEventListener("pointerdown", (e) => {
+        if (e.button) return;
+        id = e.pointerId; swEl.setPointerCapture(id);
+        travel = Math.max(10, swEl.offsetWidth - 48);          // = track width - knob width - 2 x inset
+        x0 = e.clientX; p0 = swEl.getAttribute("aria-checked") === "true" ? 1 : 0; p = p0; moved = false;
+        swEl.classList.add("is-press");
+      });
+      swEl.addEventListener("pointermove", (e) => {
+        if (e.pointerId !== id) return;
+        const dx = e.clientX - x0;
+        if (Math.abs(dx) > 3) moved = true;
+        if (!moved) return;
+        p = Math.min(1, Math.max(0, p0 + dx / travel));
+        swEl.classList.add("is-drag");
+        swEl.style.setProperty("--p", p);
+      });
+      const end = (e, cancelled) => {
+        if (e.pointerId !== id) return;
+        id = null;
+        const next = cancelled ? p0 === 1 : moved ? p > 0.5 : p0 !== 1;   // tap = flip, slide = nearest side
+        swEl.classList.remove("is-press");
+        if (moved) { swEl.classList.remove("is-drag"); void swEl.offsetWidth; }
+        setRow(row, next);
+        swEl.style.removeProperty("--p");                                  // knob glides from where it was let go
+      };
+      swEl.addEventListener("pointerup", (e) => end(e, false));
+      swEl.addEventListener("pointercancel", (e) => end(e, true));
+      swEl.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); setRow(row, !opts()[row.dataset.svRow]); } });
+    });
+
+    wireDrag(el);
+  }
+
+  /* ------------------------------------------------------------------
+     swipe down to close (Share and Tafsir sheets)
+     The sheet follows the finger from any point. If its content is
+     scrolled, a downward swipe scrolls back up first.
+  ------------------------------------------------------------------ */
+  function wireDrag(el) {
+    const sheet = el.querySelector(".sv-sheet");
+    const body = el.querySelector(".sv-body");
+    let g = null;                 // the gesture in progress
+    let swallowClick = false;
+
+    const begin = (target, x, y) => {
+      if (target.closest(".sv-switch")) return;          // the switches keep their own slide
+      const inBody = !!target.closest(".sv-body");
+      g = { x, y, inBody, on: false, dy: 0, lastY: y, lastT: performance.now(), v: 0 };
+    };
+    // returns true when the sheet (not the page inside it) owns this movement
+    const move = (x, y) => {
+      if (!g) return false;
+      const dx = x - g.x, dy = y - g.y;
+      if (!g.on) {
+        const down = dy > 0 && dy >= Math.abs(dx);
+        if (!down || (g.inBody && body.scrollTop > 0)) {
+          if (Math.abs(dx) > 8 || Math.abs(dy) > 8) g = null;   // normal scroll / sideways swipe
+          return false;
+        }
+        if (dy < 6) return true;
+        g.on = true;
+        g.y = y;                                          // start from here: no jump
+        sheet.classList.add("is-drag");
+        el.style.transition = "none";
+      }
+      const now = performance.now();
+      g.v = (y - g.lastY) / Math.max(1, now - g.lastT);
+      g.lastY = y; g.lastT = now;
+      g.dy = Math.max(0, y - g.y);
+      sheet.style.transform = `translate3d(0, ${g.dy}px, 0)`;
+      el.style.background = `rgba(10,8,4,${0.46 * Math.max(0, 1 - g.dy / sheet.offsetHeight)})`;
+      return true;
+    };
+    const finish = (cancelled) => {
+      const d = g; g = null;
+      if (!d || !d.on) return;
+      const flick = d.v > 0.5 && performance.now() - d.lastT < 100;
+      const close = !cancelled && (d.dy > Math.min(140, sheet.offsetHeight * 0.25) || (flick && d.dy > 24));
+      sheet.classList.remove("is-drag");
+      el.style.transition = "";
+      void sheet.offsetWidth;                              // animate from where the finger let go
+      sheet.style.transform = "";
+      el.style.background = "";
+      if (close) closeSheet();
+    };
+
+    // phones and tablets
+    sheet.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 1) begin(e.target, e.touches[0].clientX, e.touches[0].clientY);
+      else finish(true);
+    }, { passive: true });
+    sheet.addEventListener("touchmove", (e) => {
+      if (move(e.touches[0].clientX, e.touches[0].clientY) && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    sheet.addEventListener("touchend", () => finish(false));
+    sheet.addEventListener("touchcancel", () => finish(true));
+
+    // mouse (desktop): buttons and selectable tafsir text are left alone
+    sheet.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || e.button) return;
+      if (e.target.closest("button, .sv-styles, .sv-read")) return;
+      begin(e.target, e.clientX, e.clientY);
+      const onMove = (ev) => { if (move(ev.clientX, ev.clientY)) ev.preventDefault(); };
+      const onUp = () => {
+        document.removeEventListener("pointermove", onMove);
+        document.removeEventListener("pointerup", onUp);
+        swallowClick = !!(g && g.on);
+        finish(false);
+        setTimeout(() => { swallowClick = false; }, 0);
+      };
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onUp);
+    });
+    el.addEventListener("click", (e) => { if (swallowClick) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  }
+
+
+  /* ------------------------------------------------------------------
+     TAFSIR sheet (word-by-word): Arabic, translation, tafsir
+  ------------------------------------------------------------------ */
+  function openTafsir(surah, ayah) {
+    closeSheet();
+    const d = gather("wbw", surah, ayah, null);
+    const lg = d.lang;
+    const msg = TAFSIR_MESSAGES[lg] || TAFSIR_MESSAGES.en;
+    const dir = qmDir(lg);
+
+    const el = document.createElement("div");
+    el.className = "sv-overlay";
+    el.innerHTML = `
+      <div class="sv-sheet" role="dialog" aria-modal="true" aria-label="Tafsir">
+        <div class="sv-grab" aria-hidden="true"><i></i></div>
+        <div class="sv-head">
+          <button type="button" class="sv-iconbtn" data-sv-close aria-label="Close">${ICON.close}</button>
+          <h2>Tafsir</h2>
+          <span></span>
+        </div>
+        <div class="sv-body">
+          <div class="sv-label">${qmEsc(d.englishName)} ${d.surah}:${d.ayah}</div>
+          <div class="sv-read">
+            <p class="sv-read__ar" lang="ar" dir="rtl">${qmEsc(d.arabic)}</p>
+            <div class="sv-read__tr" lang="${lg}" dir="${dir}">…</div>
+          </div>
+          <div class="sv-label">TAFSIR</div>
+          <div class="sv-read sv-read__tafsir" lang="${lg}" dir="${dir}">${qmEsc(msg.loading)}</div>
+        </div>
+      </div>`;
+    // the Arabic uses the font chosen in Settings
+    const font = arabicFont();
+    el.querySelector(".sv-read__ar").style.fontFamily = font.stack;
+    el.querySelector(".sv-read__ar").style.fontWeight = font.weight;
+
+    (document.getElementById("app") || document.body).appendChild(el);
+    document.documentElement.classList.add("sv-lock");
+    requestAnimationFrame(() => el.classList.add("is-open"));
+
+    S = { el, d, onKey: (e) => { if (e.key === "Escape") closeSheet(); } };
+    document.addEventListener("keydown", S.onKey);
+    el.addEventListener("click", (e) => {
+      if (e.target === el || e.target.closest("[data-sv-close]")) closeSheet();
+    });
+    wireDrag(el);
+
+    const trBox = el.querySelector(".sv-read__tr");
+    d.transPromise.then((t) => { trBox.textContent = t || "Translation isn't available right now."; });
+
+    const box = el.querySelector(".sv-read__tafsir");
+    const note = (text) => { box.innerHTML = `<p class="sv-read__note">${qmEsc(text)}</p>`; };
+    Promise.resolve()
+      .then(() => api.getTafsir(Number(surah), Number(ayah), lg))
+      .then((res) => {
+        if (res.status === "unavailable") return note(msg.error);
+        if (!res.text) return note(msg.empty);
+        box.innerHTML = `${sanitizeTafsirHtml(res.text)}<div class="sv-read__src">${qmEsc(res.name)}</div>`;
+      })
+      .catch(() => note(msg.error));
+  }
+  window.__openTafsirSheet = openTafsir;
+
+  async function sendCard(btn) {
+    if (!S || S.busy) return;
+    S.busy = true; btn.classList.add("is-busy");
+    const d = S.d;
+    const download = (blob, name) => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      closeSheet();
+      toast("Picture saved", "success");
+    };
+    try {
+      if (d.transPromise) { try { await d.transPromise; } catch (e) {} }
+      const cv = await buildCard(d, opts(), currentStyle(), W0);
+      const blob = await new Promise((res) => cv.toBlob(res, "image/png"));
+      if (!blob) throw new Error("no image");
+      const name = `quran-${d.surah}-${d.ayah}.png`;
+      const file = new File([blob], name, { type: "image/png" });
+
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: `Quran ${d.surah}:${d.ayah}` });
+          closeSheet();                       // sent: close our sheet too
+        } catch (err) {
+          if (err && err.name === "AbortError") return;   // cancelled: keep the sheet open
+          download(blob, name);               // share failed: save the picture instead
+        }
+      } else {
+        download(blob, name);                 // no file sharing on this device
+      }
+    } catch (e) {
+      say("Couldn't create the picture. Please try again.");
+    } finally {
+      if (S) { S.busy = false; btn.classList.remove("is-busy"); }
+    }
+  }
+
+  /* ------------------------------------------------------------------
+     buttons: where the symbol is placed
+  ------------------------------------------------------------------ */
+  function makeBtn() {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ayah-action sv-btn";
+    b.setAttribute("data-sv-share", "");
+    b.setAttribute("aria-label", "Share ayah");
+    b.title = "Share ayah";
+    b.innerHTML = ICON.share;
+    return b;
+  }
+
+  function enhance() {
+    // Normal Quran (surah + parah): under the ayah number
+    document.querySelectorAll("#ayah-list .ayah:not([data-sv-done])").forEach((row) => {
+      const num = row.querySelector(":scope > .ayah__number");
+      if (!num) return;
+      row.dataset.svDone = "1";
+      const col = document.createElement("div");
+      col.className = "sv-numcol";
+      num.before(col);
+      col.appendChild(num);
+      const btn = makeBtn(); btn.dataset.svKind = "plain";
+      col.appendChild(btn);
+    });
+    // Quran with Translation: after Copy (or after the number if Copy isn't there yet)
+    document.querySelectorAll(".translation-row__meta:not([data-sv-done])").forEach((meta) => {
+      meta.dataset.svDone = "1";
+      const btn = makeBtn(); btn.dataset.svKind = "trans";
+      const copy = meta.querySelector(".cp-btn"), badge = meta.querySelector(".ayah-badge");
+      if (copy) copy.after(btn); else if (badge) badge.after(btn); else meta.appendChild(btn);
+    });
+  }
+  let queued = false;
+  const schedule = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; enhance(); }); };
+  const host = document.getElementById("app") || document.body;
+
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      if (t && t.closest && t.closest("#player-bar")) continue;
+
+      // Word-by-word popover: "Share" goes second, right under Bookmark
+      for (const n of m.addedNodes) {
+        if (!(n instanceof HTMLElement) || n.id !== "qm-popover" || n.querySelector("[data-sv-wbw]")) continue;
+        const bm = n.querySelector("[data-qm-action='bookmark']");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "qm-popover__btn";
+        btn.setAttribute("role", "menuitem");
+        btn.setAttribute("data-sv-wbw", "");
+        btn.innerHTML = `${ICON.share.replace('stroke="#fff"', 'stroke="currentColor"')}<span>Share</span>`;
+        const above = n.querySelector("[data-qm-action='tafsir']") || bm;
+        if (above) above.after(btn); else n.appendChild(btn);
+        btn.addEventListener("click", () => {
+          const marker = document.querySelector("#qm-words .qm-marker.is-open");
+          const surah = marker ? marker.dataset.surah : (state.route && state.route.number);
+          const ayah = marker ? marker.dataset.ayah : null;
+          try { qmClosePopover(); } catch (e) {}
+          if (surah && ayah) openSheet(gather("wbw", surah, ayah, null));
+        });
+        const rect = n.getBoundingClientRect();
+        if (rect.bottom > window.innerHeight - 8) {
+          const marker = document.querySelector(".qm-marker.is-open");
+          const top = marker ? marker.getBoundingClientRect().top - rect.height - 8 : window.innerHeight - 8 - rect.height;
+          n.style.top = `${Math.max(8, top)}px`;
+        }
+      }
+      schedule();
+    }
+  }).observe(host, { childList: true, subtree: true });
+  enhance();
+
+  // tap on the white share symbol (capture phase, so the reader's own handlers don't react)
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".sv-btn");
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const kind = b.dataset.svKind;
+    if (kind === "plain") {
+      const row = b.closest(".ayah");
+      if (!row) return;
+      const surah = Number(row.dataset.surah) || Number(state.route && state.route.number);
+      openSheet(gather("plain", surah, row.dataset.ayah, row));
+    } else {
+      const row = b.closest(".translation-row");
+      if (!row) return;
+      openSheet(gather("trans", row.dataset.surah, row.dataset.ayah, row));
+    }
+  }, true);
+
+  window.addEventListener("hashchange", closeSheet);
+})();
+
+
+/* =====================================================================
+   WORD-BY-WORD: REMEMBER WHERE THE READER STOPPED  (new)
+   Saves the surah + ayah the user was reading in the word-by-word Quran and
+   makes the home "Quran" button open exactly there. Separate key
+   (quran.qm_last); no existing render / progress / bookmark code is touched.
+   Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function qmResume() {
+  if (window.__qmResumeWired) return;
+  window.__qmResumeWired = true;
+
+  const KEY = "quran.qm_last";
+  let mem = null;                                   // used when cookies/storage are not allowed
+  const canStore = () => { try { return !!(store.consentGiven && store.consentGiven()); } catch (e) { return true; } };
+
+  function read() {
+    if (canStore()) {
+      try {
+        const v = JSON.parse(localStorage.getItem(KEY) || "null");
+        if (v && Number(v.surah) >= 1 && Number(v.surah) <= 114) return { surah: Number(v.surah), ayah: Number(v.ayah) || 1 };
+      } catch (e) {}
+    }
+    return mem;
+  }
+  function write(surah, ayah) {
+    mem = { surah, ayah };
+    if (canStore()) { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) {} }
+  }
+  function route() {
+    const [name, a, b] = location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
+    if (name !== "quran") return null;
+    return { surah: Math.min(114, Math.max(1, parseInt(a, 10) || 1)), ayah: parseInt(b, 10) || null };
+  }
+  const hashFor = (s) => `#/quran/${s.surah}${s.ayah > 1 ? "/" + s.ayah : ""}`;
+
+  // 1) opening / changing a surah in this mode
+  function onRoute() {
+    const r = route();
+    if (!r) return;
+    if (r.ayah) { write(r.surah, r.ayah); return; }
+    const cur = read();
+    if (!cur || cur.surah !== r.surah) write(r.surah, 1);
+  }
+  window.addEventListener("hashchange", onRoute);
+  onRoute();
+
+  // 2) scrolling: remember the ayah that is at the top of the screen
+  let raf = 0;
+  function track() {
+    raf = 0;
+    const r = route();
+    const reader = document.getElementById("qm-reader");
+    const words = document.getElementById("qm-words");
+    if (!r || !reader || !words || Number(reader.dataset.surah) !== r.surah) return;
+    const header = document.querySelector(".site-header");
+    const top = (header ? header.getBoundingClientRect().bottom : 64) + 8;
+    const marks = words.querySelectorAll(".qm-marker");
+    let lo = 0, hi = marks.length - 1, hit = -1;      // first ayah marker that is still below the top edge
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (marks[mid].getBoundingClientRect().bottom > top) { hit = mid; hi = mid - 1; } else lo = mid + 1;
+    }
+    if (hit >= 0) write(r.surah, Number(marks[hit].dataset.ayah) || 1);
+  }
+  window.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(track); }, { passive: true });
+
+  // 3) the home "Quran" button opens the saved place instead of Surah 1
+  function patchButton() {
+    const b = document.getElementById("qm-entry-btn");
+    if (!b || b.dataset.qmResume) return;
+    b.dataset.qmResume = "1";
+    const s = read();
+    if (s) b.setAttribute("href", hashFor(s));
+  }
+  new MutationObserver(patchButton).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  patchButton();
+})();
+
+
+/* =====================================================================
+   iOS-STYLE LOADING SPINNER ON THE PLAY / PAUSE BUTTON  (new)
+   While a recitation is still loading (or buffering) the round play/pause
+   button of the bottom player bar shows a rotating iOS-style spinner
+   instead of the pause icon. When the audio can really play, the normal
+   play / pause icon comes back. It only reads the audio state; no
+   existing player, progress or bookmark code is changed.
+   Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function qmLoadingSpinner() {
+  if (window.__spinWired) return;
+  window.__spinWired = true;
+
+  // 12 rounded spokes, getting fainter one after another (turned by CSS in steps of 30deg)
+  const SPIN = `<svg class="ios-spin" viewBox="0 0 24 24" aria-hidden="true">${
+    Array.from({ length: 12 }, (_, i) =>
+      `<line x1="12" y1="3" x2="12" y2="7.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity="${(1 - i * 0.07).toFixed(2)}" transform="rotate(${i * 30} 12 12)"/>`
+    ).join("")
+  }</svg>`;
+
+  const wired = new WeakSet();
+
+  function audios() {
+    const list = [];
+    try { if (typeof player !== "undefined" && player && player.audio) list.push(player.audio); } catch (e) {}
+    if (window.translationAudioInstance) list.push(window.translationAudioInstance);
+    if (window.translationAudio && window.translationAudio.pause) list.push(window.translationAudio);
+    return [...new Set(list)];
+  }
+  // "playing" was asked for, but there is not yet enough data to really play
+  const isLoading = (a) => !!a.src && !a.paused && !a.ended && !a.error && a.readyState < 3;
+  const isPlaying = (a) => !!a.src && !a.paused && !a.ended;
+
+  let raf = 0;
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(refresh); };
+
+  function refresh() {
+    raf = 0;
+    const btn = document.getElementById("player-toggle");
+    const list = audios();
+    list.forEach((a) => {
+      if (wired.has(a)) return;
+      wired.add(a);
+      ["loadstart", "waiting", "stalled", "play", "playing", "canplay", "canplaythrough", "pause", "ended", "emptied", "error", "seeking", "seeked"]
+        .forEach((ev) => a.addEventListener(ev, schedule));
+    });
+    if (!btn) return;
+    const loading = list.some(isLoading);
+    const showing = !!btn.querySelector(".ios-spin");
+    if (loading) {
+      btn.classList.add("is-loading");
+      if (!showing) { btn.innerHTML = SPIN; btn.setAttribute("aria-label", "Loading"); }
+    } else {
+      btn.classList.remove("is-loading");
+      if (showing) {
+        const playing = list.some(isPlaying);
+        btn.innerHTML = playing ? ICONS.pause : ICONS.play;
+        btn.setAttribute("aria-label", playing ? "Pause" : "Play");
+      }
+    }
+  }
+
+  // the bar redraws its button on every audio update, so re-check after each redraw
+  const root = document.getElementById("app") || document.body;
+  new MutationObserver(() => {
+    const bar = document.getElementById("player-bar");
+    if (bar && !bar.__spinWatched) {
+      bar.__spinWatched = true;
+      new MutationObserver(schedule).observe(bar, { childList: true, subtree: true });
+    }
+    schedule();
+  }).observe(root, { childList: true, subtree: true });
+  schedule();
+})();
+
+/* =====================================================================
+   LOADING SPINNER FOR SIGN IN / CREATE ACCOUNT  (new)
+   Shows the iOS-style spinner at the top-left of the login popup while the
+   account is being checked or created. It disappears when the popup closes
+   (success) or when an error message appears. The login code is not changed:
+   this block only listens to the two forms.
+   Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function authSpinner() {
+  if (window.__authSpinWired) return;
+  window.__authSpinWired = true;
+
+  // reusable by other parts of the site:  window.iosSpinHtml()  ->  the 12-spoke spinner as SVG text
+  const spinHtml = () => `<svg class="ios-spin" viewBox="0 0 24 24" aria-hidden="true">${
+    Array.from({ length: 12 }, (_, i) =>
+      `<line x1="12" y1="3" x2="12" y2="7.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity="${(1 - i * 0.07).toFixed(2)}" transform="rotate(${i * 30} 12 12)"/>`
+    ).join("")
+  }</svg>`;
+  window.iosSpinHtml = window.iosSpinHtml || spinHtml;
+
+  function show(modal) {
+    if (!modal || modal.querySelector(".auth-spin")) return;
+    const el = document.createElement("div");
+    el.className = "auth-spin";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-label", "Loading");
+    el.innerHTML = spinHtml();
+    modal.appendChild(el);
+
+    // an error message means the attempt is over
+    const err = modal.querySelector("#modal-error");
+    if (err) {
+      const mo = new MutationObserver(() => { if (err.firstChild) { el.remove(); mo.disconnect(); } });
+      mo.observe(err, { childList: true });
+    }
+  }
+
+  // runs before the form's own submit code; it only adds the spinner
+  document.addEventListener("submit", (e) => {
+    const form = e.target;
+    if (!form || (form.id !== "login-form" && form.id !== "signup-form")) return;
+    const modal = form.closest(".modal");
+    if (!modal) return;
+    const err = modal.querySelector("#modal-error");
+    if (err) err.innerHTML = "";          // a new attempt clears the old message
+    show(modal);
+  }, true);
+
+  // switching between "Sign in" and "Create account" never leaves a spinner behind
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest(".modal-tabs button");
+    if (t) { const m = t.closest(".modal"); const s = m && m.querySelector(".auth-spin"); if (s) s.remove(); }
+  });
+})();
+
+/* =====================================================================
+   LOADING SPINNERS FOR THE REST OF THE SITE  (new)
+   Uses the same iOS-style spinner. Everything here only watches the page
+   and the API calls; no existing render / bookmark / progress code is changed.
+     1. Bookmarks page : spinner next to the "Bookmarks" heading
+     2. Ayah bookmark buttons (normal Quran + Quran with Translation)
+     3. Quran with Translation page + Word-by-word page + Prayer times page
+        : blank page with a spinner in the middle while loading
+     4. Tafsir: spinner in front of the "Loading tafsir..." text
+   Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function loadingPlaces() {
+  if (window.__ldWired) return;
+  window.__ldWired = true;
+
+  const spinSvg = () => `<svg class="ld-spin" viewBox="0 0 24 24" aria-hidden="true">${
+    Array.from({ length: 12 }, (_, i) =>
+      `<line x1="12" y1="3" x2="12" y2="7.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity="${(1 - i * 0.07).toFixed(2)}" transform="rotate(${i * 30} 12 12)"/>`
+    ).join("")
+  }</svg>`;
+  window.iosSpinHtml = window.iosSpinHtml || spinSvg;
+  const MIN_SHOW = 450;                                   // a quick action still shows the spinner for a moment
+
+  /* ------------------------------------------------------------------
+     0. watch the bookmark / account API calls (the calls are passed on unchanged)
+  ------------------------------------------------------------------ */
+  let busy = 0;
+  const listeners = new Set();
+  const changed = () => listeners.forEach((f) => f());
+  try {
+    Object.keys(api).forEach((name) => {
+      if (typeof api[name] !== "function" || !(/bookmark/i.test(name) || name === "me")) return;
+      const orig = api[name];
+      api[name] = function (...args) {
+        busy++; changed();
+        const done = () => { busy = Math.max(0, busy - 1); changed(); };
+        let p;
+        try { p = orig.apply(this, args); } catch (e) { done(); throw e; }
+        return Promise.resolve(p).then((v) => { done(); return v; }, (e) => { done(); throw e; });
+      };
+    });
+  } catch (e) { /* if api can't be watched, only the minimum-time spinner is used */ }
+
+  /* remember whether the user had bookmarks last time (so a first-time visitor never sees a spinner) */
+  const FLAG = "quran.had_bookmarks";
+  const canStore = () => { try { return !!(store.consentGiven && store.consentGiven()); } catch (e) { return true; } };
+  const hadBookmarks = () => { try { return canStore() && localStorage.getItem(FLAG) === "1"; } catch (e) { return false; } };
+  function totalBookmarks() {
+    let n = 0;
+    try { n += (state.bookmarks || []).length; } catch (e) {}
+    try { n += (state.translationBookmarks || []).length; } catch (e) {}
+    try { n += (typeof qmGetBookmarks === "function" ? qmGetBookmarks() : (state.qmBookmarks || [])).length; } catch (e) {}
+    return n;
+  }
+  function rememberFlag() {
+    if (!state.authChecked || busy > 0 || !canStore()) return;
+    try { localStorage.setItem(FLAG, totalBookmarks() > 0 ? "1" : "0"); } catch (e) {}
+  }
+
+  /* ------------------------------------------------------------------
+     1. Bookmarks page heading
+  ------------------------------------------------------------------ */
+  let holdTitleUntil = 0;
+  const onBookmarks = () => /^#\/bookmarks/.test(location.hash);
+  const wantTitleSpin = () =>
+    onBookmarks() && (Date.now() < holdTitleUntil || busy > 0 || (!state.authChecked && hadBookmarks()));
+
+  function syncTitle() {
+    const h = document.querySelector("#view .section__title");
+    if (!h || !onBookmarks()) return;
+    const has = h.querySelector(".ld-title");
+    if (wantTitleSpin()) {
+      if (!has) {
+        const s = document.createElement("span");
+        s.className = "ld-title"; s.setAttribute("role", "status"); s.setAttribute("aria-label", "Loading");
+        s.innerHTML = spinSvg();
+        h.appendChild(s);
+      }
+    } else if (has) has.remove();
+  }
+  // deleting a bookmark (works for guests too, where it is instant)
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-remove-quran], [data-remove-trans], [data-remove-qm]")) {
+      holdTitleUntil = Date.now() + MIN_SHOW;
+      syncTitle();
+      setTimeout(tick, MIN_SHOW + 30);
+    }
+  }, true);
+
+  /* ------------------------------------------------------------------
+     2. spinner beside an ayah's bookmark button
+  ------------------------------------------------------------------ */
+  const pending = new Set();                              // {slot, until}
+  function showSlot(row, where) {
+    if (!row || row.querySelector(".ld-slot")) return;
+    const slot = document.createElement("span");
+    slot.className = "ld-slot ld-slot--" + where;
+    slot.setAttribute("role", "status"); slot.setAttribute("aria-label", "Loading");
+    slot.innerHTML = `<span class="ld-slot__box">${spinSvg()}</span>`;
+    if (where === "before") {
+      const copy = row.querySelector(".cp-btn");
+      row.insertBefore(slot, copy || row.firstChild);
+    } else {
+      row.appendChild(slot);
+    }
+    pending.add({ slot, until: Date.now() + MIN_SHOW });
+    setTimeout(tick, MIN_SHOW + 30);
+  }
+  document.addEventListener("click", (e) => {
+    const n = e.target.closest("#ayah-list [data-action='bookmark']");
+    if (n) { showSlot(n.closest(".ayah__actions"), "before"); return; }
+    const t = e.target.closest("#translation-content .btn-bookmark-trans");
+    if (t) showSlot(t.closest(".translation-row__actions"), "after");
+  }, true);
+
+  /* ------------------------------------------------------------------
+     3. blank page + centred spinner while a whole page is loading
+  ------------------------------------------------------------------ */
+  function pageLoading() {
+    if (document.querySelector("#translation-content > .loading-state")) return true;
+    if (document.querySelector("#qm-words > .qm-loading")) return true;
+    const sub = document.querySelector("#view .section__sub");
+    return !!(sub && /^Detecting location/i.test(sub.textContent.trim()));
+  }
+  let holding = false;
+  function release(view) {
+    holding = false;
+    view.classList.remove("ld-blank");
+    document.documentElement.classList.remove("ld-lock", "ld-hold");
+    const sp = view.querySelector(":scope > .ld-page");
+    if (sp) sp.remove();
+  }
+  // page text has arrived: keep it hidden until the app's own auto-scroll has finished
+  function holdUntilSettled(view) {
+    holding = true;
+    document.documentElement.classList.remove("ld-lock");   // let the app's own scroll run, unseen
+    document.documentElement.classList.add("ld-hold");
+    const t0 = Date.now();
+    let last = -1, since = Date.now();
+    (function poll() {
+      if (!view.classList.contains("ld-blank")) { holding = false; return; }
+      if (pageLoading()) { holding = false; return; }       // loading again (page changed)
+      const y = Math.round(window.scrollY);
+      if (y !== last) { last = y; since = Date.now(); }
+      const now = Date.now();
+      if ((now - t0 > 500 && now - since > 350) || now - t0 > 2500) { release(view); return; }
+      setTimeout(poll, 60);
+    })();
+  }
+  function syncPage() {
+    const view = document.getElementById("view");
+    if (!view || holding) return;
+    const on = pageLoading();
+    const spin = view.querySelector(":scope > .ld-page");
+    if (on) {
+      if (!view.classList.contains("ld-blank")) {
+        view.classList.add("ld-blank");
+        document.documentElement.classList.add("ld-lock");   // no scrolling, footer hidden
+        window.scrollTo(0, 0);
+      }
+      if (!spin) {
+        const s = document.createElement("div");
+        s.className = "ld-page"; s.setAttribute("role", "status"); s.setAttribute("aria-label", "Loading");
+        s.innerHTML = spinSvg();
+        view.appendChild(s);
+      }
+    } else if (view.classList.contains("ld-blank")) {
+      holdUntilSettled(view);
+    }
+  }
+
+  /* ------------------------------------------------------------------
+     4. tafsir "Loading..." text
+  ------------------------------------------------------------------ */
+  function syncTafsir() {
+    let words = [];
+    try { words = Object.values(TAFSIR_MESSAGES).map((m) => m.loading); } catch (e) { words = ["Loading tafsir…"]; }
+    document.querySelectorAll(".tafsir-panel__status:not([data-ld]), .sv-read__tafsir:not([data-ld])").forEach((el) => {
+      if (!words.includes(el.textContent.trim())) return;
+      el.dataset.ld = "1";
+      const s = document.createElement("span");
+      s.className = "ld-inline"; s.innerHTML = spinSvg();
+      el.insertBefore(s, el.firstChild);
+    });
+  }
+
+  /* "Loading parahs…" -> centred spinner */
+  function syncEmptyLoaders() {
+    document.querySelectorAll("#surah-grid .empty-state:not([data-ld]), #view > .empty-state:not([data-ld])").forEach((el) => {
+      const h = el.querySelector("h3");
+      if (!h || !/^Loading parah/i.test(h.textContent.trim())) return;
+      el.dataset.ld = "1";
+      el.innerHTML = '<div class="ld-center" role="status" aria-label="Loading">' + spinSvg() + "</div>";
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  function tick() {
+    const now = Date.now();
+    pending.forEach((p) => {
+      if (!p.slot.isConnected) { pending.delete(p); return; }
+      if (now >= p.until && busy === 0) { p.slot.remove(); pending.delete(p); }
+    });
+    syncTitle(); syncPage(); syncTafsir(); syncEmptyLoaders();
+    rememberFlag();
+  }
+  listeners.add(() => setTimeout(tick, 0));
+  let raf = 0;
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; tick(); }); };
+  new MutationObserver(schedule).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  window.addEventListener("hashchange", schedule);
+  schedule();
+})();
+
+/* =====================================================================
+   SETTINGS TOGGLE  ("Autoplay next surah")  -  same feel as the Share Verse toggle
+   Wide pill track + wide pill knob; the knob turns into a glass lens while pressed;
+   tap it, or press and slide it left / right (the colour follows your finger).
+   Colours stay as they were (brown when on, beige when off, white knob).
+   Your existing click handler still does the saving - nothing existing is changed.
+   Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function settingsSwitch() {
+  if (window.__ssWired) return;
+  window.__ssWired = true;
+
+  let allowClick = false;
+
+  function enhance(sw) {
+    if (sw.dataset.ss) return;
+    sw.dataset.ss = "1";
+    sw.classList.add("ss-switch");
+    // allow the glide animation only once the page has settled (so a freshly opened page never animates off -> on)
+    requestAnimationFrame(() => requestAnimationFrame(() => sw.classList.add("ss-live")));
+
+    let suppress = false, id = null, x0 = 0, p0 = 0, p = 0, moved = false, travel = 20;
+    const isOn = () => sw.getAttribute("aria-checked") === "true";
+
+    sw.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      id = e.pointerId; sw.setPointerCapture(id);
+      travel = Math.max(10, sw.offsetWidth - 48);
+      suppress = false; x0 = e.clientX; p0 = isOn() ? 1 : 0; p = p0; moved = false;
+      sw.classList.add("is-press");
+    });
+    sw.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - x0;
+      if (Math.abs(dx) > 3) moved = true;
+      if (!moved) return;
+      p = Math.min(1, Math.max(0, p0 + dx / travel));
+      sw.classList.add("is-drag");
+      sw.style.setProperty("--p", p);
+    });
+    const end = (e, cancelled) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      sw.classList.remove("is-press");
+      if (moved) {
+        suppress = true;                                    // the click that follows a slide is ignored
+        sw.classList.remove("is-drag"); void sw.offsetWidth;
+        const next = cancelled ? p0 === 1 : p > 0.5;
+        if (next !== isOn()) { allowClick = true; sw.click(); allowClick = false; }  // your handler flips + saves it
+        sw.style.removeProperty("--p");
+      }
+    };
+    sw.addEventListener("pointerup", (e) => end(e, false));
+    sw.addEventListener("pointercancel", (e) => end(e, true));
+    // after a slide the browser also sends a click: ignore that one (we already handled it)
+    sw.addEventListener("click", (e) => { if (allowClick) return; if (suppress) { suppress = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  }
+
+  const scan = () => document.querySelectorAll("#autoplay-switch:not([data-ss])").forEach(enhance);
+  new MutationObserver(() => scan())   // runs before the browser paints, so the new control never flashes in its old look
+    .observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  scan();
+})();
+
+/* =====================================================================
+   SETTINGS SLIDERS  (Theme: Light/Dark  and  Arabic text size: Small/Medium/Large)
+   Tap a side as before, or press the dark pill and slide it left / right.
+   On release it settles on the nearest option and your existing click code runs,
+   so saving / re-rendering is exactly what it was. Nothing existing is changed.
+   Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function settingsSliders() {
+  if (window.__sgWired) return;
+  window.__sgWired = true;
+
+  function enhance(seg) {
+    if (seg.dataset.sg) return;
+    seg.dataset.sg = "1";
+    const btns = [...seg.querySelectorAll("button")];
+    const first = btns.find((b) => b.classList.contains("active")) || btns[0];
+    btns.forEach((x) => x.classList.toggle("sg-near", x === first));   // before anything is measured: no colour flicker
+    seg.classList.add("sg");
+    requestAnimationFrame(() => requestAnimationFrame(() => seg.classList.add("sg-live")));
+    const thumb = document.createElement("span");
+    thumb.className = "sg-thumb";
+    seg.insertBefore(thumb, seg.firstChild);
+
+    const active = () => btns.find((b) => b.classList.contains("active")) || btns[0];
+    const setNear = (b) => btns.forEach((x) => x.classList.toggle("sg-near", x === b));
+    const place = (b, animate) => {
+      thumb.style.transition = animate ? "" : "none";
+      thumb.style.left = b.offsetLeft + "px";
+      thumb.style.width = b.offsetWidth + "px";
+      thumb.style.top = b.offsetTop + "px";
+      thumb.style.height = b.offsetHeight + "px";
+      setNear(b);
+      if (!animate) { void thumb.offsetWidth; thumb.style.transition = ""; }
+    };
+    const home = (animate) => place(active(), animate);
+    home(false);
+    requestAnimationFrame(() => home(false));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => home(false));
+    if (window.ResizeObserver) new ResizeObserver(() => { if (id === null) home(false); }).observe(seg);
+
+    const nearestTo = (cx) => {
+      let best = btns[0], bd = Infinity;
+      btns.forEach((b) => {
+        const r = b.getBoundingClientRect(), d = Math.abs(cx - (r.left + r.width / 2));
+        if (d < bd) { bd = d; best = b; }
+      });
+      return best;
+    };
+
+    let id = null, x0 = 0, left0 = 0, moved = false, suppress = false, go = false;
+    seg.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      id = e.pointerId; x0 = e.clientX; moved = false; suppress = false;
+      left0 = parseFloat(thumb.style.left) || 0;
+    });
+    seg.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - x0;
+      if (!moved) {
+        if (Math.abs(dx) < 5) return;
+        moved = true; seg.setPointerCapture(id);
+        seg.classList.add("is-drag");
+      }
+      const first = btns[0], last = btns[btns.length - 1];
+      const min = first.offsetLeft, max = last.offsetLeft + last.offsetWidth - parseFloat(thumb.style.width);
+      thumb.style.left = Math.min(max, Math.max(min, left0 + dx)) + "px";
+      const r = thumb.getBoundingClientRect();
+      setNear(nearestTo(r.left + r.width / 2));
+    });
+    const end = (e, cancelled) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (!moved) return;                       // a plain tap: the normal click does the job
+      seg.classList.remove("is-drag");
+      suppress = true;
+      const r = thumb.getBoundingClientRect();
+      const target = cancelled ? active() : nearestTo(r.left + r.width / 2);
+      place(target, true);                      // glide into place
+      if (target !== active()) setTimeout(() => { go = true; target.click(); go = false; }, 190);
+    };
+    seg.addEventListener("pointerup", (e) => end(e, false));
+    seg.addEventListener("pointercancel", (e) => end(e, true));
+    seg.addEventListener("click", (e) => { if (go) return; if (suppress) { suppress = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  }
+
+  const scan = () => document.querySelectorAll("#theme-segmented:not([data-sg]), #size-segmented:not([data-sg])").forEach(enhance);
+  new MutationObserver(() => scan())   // runs before the browser paints, so the new control never flashes in its old look
+    .observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  scan();
+})();
+
+/* =====================================================================
+   HOME CARD  ("Quran Translation" card)
+   Replaces the "Qur'an with Translation" button and the black "Quran" (word-by-word) button.
+   - "Read Now"                 -> Quran with Translation
+   - round book icon (top-left) -> word-by-word Quran
+   Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+function homeTransCard() {
+  const arrow = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
+  const book = `<img src="data:image/webp;base64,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" alt="" width="18" height="15" draggable="false">`;
+  const moon = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.6 3.2a9 9 0 1 0 5.2 15.4A7.6 7.6 0 0 1 15.6 3.2z"/></svg>`;
+  const art = `<img src="data:image/webp;base64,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" alt="" draggable="false">`;
+  return `
+<div class="hero__actions-full hc-wrap">
+  <div class="hc">
+    <a href="#/quran/1" class="hc__icon" id="qm-entry-btn" aria-label="Open Quran word-by-word reader">${book}</a>
+    <span class="hc__moon" aria-hidden="true">${moon}</span>
+    <h2 class="hc__title">${t("home.transCardTitle", "Quran Translation")}</h2>
+    <p class="hc__text">${t("home.transCardText", "Read the Quran in a simple and easy-to-understand text format with translation.")}</p>
+    <a href="#/translation" class="hc__btn" id="cta-translation">${t("home.readNow", "Read Now")}${arrow}</a>
+    <div class="hc__art" aria-hidden="true">${art}</div>
+  </div>
+</div>`;
+}
+
+/* =====================================================================
+   VERSE / HADITH BANNER  +  RECOMMENDED-RECITATION BANNER
+   Appears under the Browse / Bookmarks buttons
+   on the Quran with Translation home page. Nothing existing is changed.
+   Paste directly above the BOOT comment of app.js (after the other blocks is fine).
+   ===================================================================== */
+(function dailyBanner() {
+/* ---------- HADITHS (general) ---------- */
+const DB_HADITH = [
+{ tags:["any"], src:"Sahih al-Bukhari 1 · Sahih Muslim 1907",
+  ar:"إِنَّمَا الْأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى",
+  en:"Actions are only by intentions, and every person will have only what they intended.",
+  ur:"اعمال کا دارومدار نیتوں پر ہے، اور ہر شخص کے لیے وہی ہے جس کی اس نے نیت کی۔",
+  tr:"Ameller ancak niyetlere göredir ve herkes için yalnızca niyet ettiği şey vardır." },
+{ tags:["any"], src:"Sahih al-Bukhari 6018 · Sahih Muslim 47",
+  ar:"مَنْ كَانَ يُؤْمِنُ بِاللَّهِ وَالْيَوْمِ الْآخِرِ فَلْيَقُلْ خَيْرًا أَوْ لِيَصْمُتْ",
+  en:"Whoever believes in Allah and the Last Day, let him speak good or remain silent.",
+  ur:"جو شخص اللہ اور آخرت کے دن پر ایمان رکھتا ہو، وہ اچھی بات کہے یا خاموش رہے۔",
+  tr:"Allah'a ve ahiret gününe iman eden kimse ya hayır söylesin ya da sussun." },
+{ tags:["any"], src:"Sahih al-Bukhari 13 · Sahih Muslim 45",
+  ar:"لَا يُؤْمِنُ أَحَدُكُمْ حَتَّى يُحِبَّ لِأَخِيهِ مَا يُحِبُّ لِنَفْسِهِ",
+  en:"None of you truly believes until he loves for his brother what he loves for himself.",
+  ur:"تم میں سے کوئی شخص اس وقت تک مومن نہیں ہو سکتا جب تک وہ اپنے بھائی کے لیے وہی پسند نہ کرے جو اپنے لیے پسند کرتا ہے۔",
+  tr:"Sizden biriniz, kendisi için sevdiğini kardeşi için de sevmedikçe gerçek anlamda iman etmiş olmaz." },
+{ tags:["any"], src:"Sahih al-Bukhari 10 · Sahih Muslim 40",
+  ar:"الْمُسْلِمُ مَنْ سَلِمَ الْمُسْلِمُونَ مِنْ لِسَانِهِ وَيَدِهِ",
+  en:"A Muslim is the one from whose tongue and hand other Muslims are safe.",
+  ur:"مسلمان وہ ہے جس کی زبان اور ہاتھ سے دوسرے مسلمان محفوظ رہیں۔",
+  tr:"Müslüman, dilinden ve elinden diğer Müslümanların emin olduğu kimsedir." },
+{ tags:["any"], src:"Sahih al-Bukhari 5027",
+  ar:"خَيْرُكُمْ مَنْ تَعَلَّمَ الْقُرْآنَ وَعَلَّمَهُ",
+  en:"The best of you are those who learn the Qur'an and teach it.",
+  ur:"تم میں سب سے بہتر وہ ہے جو قرآن سیکھے اور سکھائے۔",
+  tr:"Sizin en hayırlınız, Kur'an'ı öğrenen ve onu öğretendir." },
+{ tags:["any"], src:"Sahih Muslim 223",
+  ar:"الطُّهُورُ شَطْرُ الْإِيمَانِ",
+  en:"Purity is half of faith.",
+  ur:"پاکیزگی نصف ایمان ہے۔",
+  tr:"Temizlik imanın yarısıdır." },
+{ tags:["any"], src:"Sahih Muslim 55",
+  ar:"الدِّينُ النَّصِيحَةُ",
+  en:"The religion is sincere advice (well-wishing).",
+  ur:"دین خیر خواہی کا نام ہے۔",
+  tr:"Din, samimi öğüt (nasihat) ve iyi niyetle hayır dilemektir." },
+{ tags:["any"], src:"Sahih Muslim 2626",
+  ar:"لَا تَحْقِرَنَّ مِنَ الْمَعْرُوفِ شَيْئًا وَلَوْ أَنْ تَلْقَى أَخَاكَ بِوَجْهٍ طَلْقٍ",
+  en:"Do not belittle any act of kindness, even meeting your brother with a cheerful face.",
+  ur:"کسی نیکی کو حقیر مت سمجھو، چاہے وہ اپنے بھائی سے خندہ پیشانی سے ملنا ہی کیوں نہ ہو۔",
+  tr:"Hiçbir iyiliği küçümseme; kardeşinle güler yüzle karşılaşmak bile olsa." },
+{ tags:["any"], src:"Sahih Muslim 2699",
+  ar:"مَنْ سَلَكَ طَرِيقًا يَلْتَمِسُ فِيهِ عِلْمًا سَهَّلَ اللَّهُ لَهُ بِهِ طَرِيقًا إِلَى الْجَنَّةِ",
+  en:"Whoever follows a path seeking knowledge, Allah will make easy for him a path to Paradise.",
+  ur:"جو شخص علم کی تلاش میں کسی راستے پر چلے، اللہ اس کے لیے جنت کا راستہ آسان کر دیتا ہے۔",
+  tr:"Kim ilim öğrenmek için bir yola girerse, Allah onun için cennete giden yolu kolaylaştırır." },
+{ tags:["any"], src:"Sahih Muslim 2564",
+  ar:"إِنَّ اللَّهَ لَا يَنْظُرُ إِلَى صُوَرِكُمْ وَأَمْوَالِكُمْ وَلَكِنْ يَنْظُرُ إِلَى قُلُوبِكُمْ وَأَعْمَالِكُمْ",
+  en:"Allah does not look at your appearance or your wealth, but He looks at your hearts and your deeds.",
+  ur:"اللہ تمہاری صورتوں اور مالوں کو نہیں دیکھتا، بلکہ وہ تمہارے دلوں اور اعمال کو دیکھتا ہے۔",
+  tr:"Allah sizin suretlerinize ve mallarınıza bakmaz; ancak kalplerinize ve amellerinize bakar." },
+{ tags:["any"], src:"Sahih al-Bukhari 6406 · Sahih Muslim 2694",
+  ar:"كَلِمَتَانِ خَفِيفَتَانِ عَلَى اللِّسَانِ، ثَقِيلَتَانِ فِي الْمِيزَانِ، حَبِيبَتَانِ إِلَى الرَّحْمَنِ: سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ",
+  en:"Two phrases are light on the tongue, heavy on the scale, and beloved to the Most Merciful: SubhanAllahi wa bihamdihi, SubhanAllahil-Azim.",
+  ur:"دو کلمے زبان پر ہلکے، میزان میں بھاری اور رحمان کو محبوب ہیں: سبحان اللہ وبحمدہ، سبحان اللہ العظیم۔",
+  tr:"İki kelime vardır; dile hafif, mizanda ağır, Rahman'a sevimlidir: Sübhanallahi ve bihamdihî, Sübhanallahil-Azîm." },
+{ tags:["any"], src:"Sahih al-Bukhari 6464 · Sahih Muslim 783",
+  ar:"أَحَبُّ الْأَعْمَالِ إِلَى اللَّهِ أَدْوَمُهَا وَإِنْ قَلَّ",
+  en:"The most beloved deeds to Allah are the most consistent, even if small.",
+  ur:"اللہ کو سب سے پسندیدہ عمل وہ ہے جو ہمیشہ کیا جائے، چاہے تھوڑا ہی ہو۔",
+  tr:"Allah'ın en sevdiği amel, az da olsa devamlı olanıdır." },
+{ tags:["any"], src:"Sahih al-Bukhari 6114 · Sahih Muslim 2609",
+  ar:"لَيْسَ الشَّدِيدُ بِالصُّرَعَةِ، إِنَّمَا الشَّدِيدُ الَّذِي يَمْلِكُ نَفْسَهُ عِنْدَ الْغَضَبِ",
+  en:"The strong person is not the one who overpowers others; the strong person is the one who controls himself in anger.",
+  ur:"طاقتور وہ نہیں جو پچھاڑ دے، طاقتور وہ ہے جو غصے کے وقت اپنے آپ پر قابو رکھے۔",
+  tr:"Güçlü kimse güreşte yenen değildir; asıl güçlü, öfkelendiği zaman nefsine hâkim olandır." },
+{ tags:["any"], src:"Sahih al-Bukhari 6013 · Sahih Muslim 2318",
+  ar:"مَنْ لَا يَرْحَمْ لَا يُرْحَمْ",
+  en:"Whoever does not show mercy will not be shown mercy.",
+  ur:"جو رحم نہیں کرتا اس پر رحم نہیں کیا جاتا۔",
+  tr:"Merhamet etmeyene merhamet edilmez." },
+{ tags:["any"], src:"Sahih Muslim 2999",
+  ar:"عَجَبًا لِأَمْرِ الْمُؤْمِنِ إِنَّ أَمْرَهُ كُلَّهُ خَيْرٌ، وَلَيْسَ ذَاكَ لِأَحَدٍ إِلَّا لِلْمُؤْمِنِ: إِنْ أَصَابَتْهُ سَرَّاءُ شَكَرَ فَكَانَ خَيْرًا لَهُ، وَإِنْ أَصَابَتْهُ ضَرَّاءُ صَبَرَ فَكَانَ خَيْرًا لَهُ",
+  en:"How wonderful is the affair of the believer: all of it is good. If something good befalls him he is grateful, and that is good for him; if hardship befalls him he is patient, and that is good for him.",
+  ur:"مومن کا معاملہ عجیب ہے، اس کا ہر معاملہ خیر ہے۔ اگر اسے خوشی پہنچے تو شکر کرتا ہے، یہ اس کے لیے بہتر ہے، اور اگر تکلیف پہنچے تو صبر کرتا ہے، یہ بھی اس کے لیے بہتر ہے۔",
+  tr:"Mü'minin durumu ne hoştur! Her işi hayırdır. Ona bir iyilik gelirse şükreder, bu onun için hayır olur; bir sıkıntı gelirse sabreder, bu da onun için hayır olur." },
+{ tags:["any"], src:"Sahih al-Bukhari 2989 · Sahih Muslim 1009",
+  ar:"الْكَلِمَةُ الطَّيِّبَةُ صَدَقَةٌ",
+  en:"A good word is charity.",
+  ur:"اچھی بات صدقہ ہے۔",
+  tr:"Güzel söz sadakadır." },
+{ tags:["any"], src:"Sahih Muslim 408",
+  ar:"مَنْ صَلَّى عَلَيَّ وَاحِدَةً صَلَّى اللَّهُ عَلَيْهِ بِهَا عَشْرًا",
+  en:"Whoever sends blessings upon me once, Allah will send blessings upon him ten times.",
+  ur:"جو مجھ پر ایک مرتبہ درود بھیجے، اللہ اس پر دس رحمتیں نازل فرماتا ہے۔",
+  tr:"Kim bana bir defa salât okursa, Allah ona on defa salât eder." },
+{ tags:["any"], src:"Sunan at-Tirmidhi 3371 · Sunan Abi Dawud 1479 (Sahih)",
+  ar:"الدُّعَاءُ هُوَ الْعِبَادَةُ",
+  en:"Supplication (du'a) is worship.",
+  ur:"دعا ہی عبادت ہے۔",
+  tr:"Dua ibadetin ta kendisidir." },
+{ tags:["any"], src:"Sahih Muslim 2664",
+  ar:"احْرِصْ عَلَى مَا يَنْفَعُكَ، وَاسْتَعِنْ بِاللَّهِ وَلَا تَعْجِزْ",
+  en:"Strive for what benefits you, seek help from Allah, and do not give up.",
+  ur:"اس چیز کی حرص کرو جو تمہیں فائدہ دے، اللہ سے مدد مانگو اور ہمت نہ ہارو۔",
+  tr:"Sana fayda verecek şeye gayret et, Allah'tan yardım dile ve acze düşme." },
+{ tags:["any"], src:"Sahih Muslim 91",
+  ar:"لَا يَدْخُلُ الْجَنَّةَ مَنْ كَانَ فِي قَلْبِهِ مِثْقَالُ ذَرَّةٍ مِنْ كِبْرٍ",
+  en:"No one will enter Paradise who has an atom's weight of arrogance in his heart.",
+  ur:"وہ شخص جنت میں داخل نہیں ہوگا جس کے دل میں ذرہ برابر تکبر ہو۔",
+  tr:"Kalbinde zerre kadar kibir bulunan kimse cennete giremez." },
+{ tags:["any"], src:"Sunan at-Tirmidhi 1987 (Hasan)",
+  ar:"اتَّقِ اللَّهَ حَيْثُمَا كُنْتَ، وَأَتْبِعِ السَّيِّئَةَ الْحَسَنَةَ تَمْحُهَا، وَخَالِقِ النَّاسَ بِخُلُقٍ حَسَنٍ",
+  en:"Fear Allah wherever you are, follow a bad deed with a good one and it will erase it, and treat people with good character.",
+  ur:"جہاں بھی ہو اللہ سے ڈرو، برائی کے بعد نیکی کرو وہ اسے مٹا دے گی، اور لوگوں سے اچھے اخلاق سے پیش آؤ۔",
+  tr:"Nerede olursan ol Allah'tan sakın; kötülüğün ardından bir iyilik yap ki onu silsin; insanlara güzel ahlakla davran." },
+{ tags:["any"], src:"Sahih Muslim 1893",
+  ar:"مَنْ دَلَّ عَلَى خَيْرٍ فَلَهُ مِثْلُ أَجْرِ فَاعِلِهِ",
+  en:"Whoever guides to something good will have a reward like the one who does it.",
+  ur:"جو شخص کسی نیکی کی طرف رہنمائی کرے اسے اس نیکی کرنے والے کے برابر اجر ملتا ہے۔",
+  tr:"Kim bir hayra vesile olursa, onu yapan kimsenin ecri gibi ecir alır." },
+{ tags:["any"], src:"Sahih Muslim 1631",
+  ar:"إِذَا مَاتَ ابْنُ آدَمَ انْقَطَعَ عَمَلُهُ إِلَّا مِنْ ثَلَاثٍ: صَدَقَةٍ جَارِيَةٍ، أَوْ عِلْمٍ يُنْتَفَعُ بِهِ، أَوْ وَلَدٍ صَالِحٍ يَدْعُو لَهُ",
+  en:"When a person dies, his deeds end except three: ongoing charity, beneficial knowledge, or a righteous child who prays for him.",
+  ur:"جب انسان مر جاتا ہے تو اس کے اعمال منقطع ہو جاتے ہیں سوائے تین کے: صدقہ جاریہ، ایسا علم جس سے نفع اٹھایا جائے، یا نیک اولاد جو اس کے لیے دعا کرے۔",
+  tr:"İnsan ölünce ameli kesilir; ancak üç şey hariç: sürekli sadaka, faydalanılan ilim ve kendisine dua eden hayırlı evlat." },
+{ tags:["any"], src:"Sunan at-Tirmidhi 3383 (Hasan)",
+  ar:"أَفْضَلُ الذِّكْرِ لَا إِلَهَ إِلَّا اللَّهُ، وَأَفْضَلُ الدُّعَاءِ الْحَمْدُ لِلَّهِ",
+  en:"The best remembrance is 'La ilaha illallah' and the best supplication is 'Alhamdulillah'.",
+  ur:"سب سے افضل ذکر «لا الہ الا اللہ» ہے اور سب سے افضل دعا «الحمد للہ» ہے۔",
+  tr:"Zikrin en faziletlisi 'Lâ ilâhe illallah', duanın en faziletlisi ise 'Elhamdülillah'tır." },
+{ tags:["any"], src:"Sahih al-Bukhari 2442 · Sahih Muslim 2580",
+  ar:"الْمُسْلِمُ أَخُو الْمُسْلِمِ، لَا يَظْلِمُهُ وَلَا يُسْلِمُهُ",
+  en:"A Muslim is the brother of a Muslim: he does not wrong him nor abandon him.",
+  ur:"مسلمان مسلمان کا بھائی ہے، نہ اس پر ظلم کرتا ہے اور نہ اسے بے یار و مددگار چھوڑتا ہے۔",
+  tr:"Müslüman, Müslüman'ın kardeşidir; ona zulmetmez ve onu yalnız bırakmaz." },
+{ tags:["any"], src:"Sunan at-Tirmidhi 1162 (Hasan Sahih)",
+  ar:"أَكْمَلُ الْمُؤْمِنِينَ إِيمَانًا أَحْسَنُهُمْ خُلُقًا",
+  en:"The believers with the most complete faith are those with the best character.",
+  ur:"ایمان میں سب سے کامل مومن وہ ہیں جو اخلاق میں سب سے اچھے ہوں۔",
+  tr:"Mü'minlerin imanca en olgunu, ahlakça en güzel olanıdır." },
+{ tags:["any"], src:"Sunan at-Tirmidhi 2002 (Sahih)",
+  ar:"مَا مِنْ شَيْءٍ أَثْقَلُ فِي مِيزَانِ الْمُؤْمِنِ يَوْمَ الْقِيَامَةِ مِنْ خُلُقٍ حَسَنٍ",
+  en:"Nothing is heavier on the believer's scale on the Day of Resurrection than good character.",
+  ur:"قیامت کے دن مومن کے میزان میں حسنِ اخلاق سے زیادہ بھاری کوئی چیز نہیں ہوگی۔",
+  tr:"Kıyamet günü mü'minin terazisinde güzel ahlaktan daha ağır bir şey yoktur." },
+{ tags:["any"], src:"Sunan at-Tirmidhi 2910 (Hasan Sahih)",
+  ar:"مَنْ قَرَأَ حَرْفًا مِنْ كِتَابِ اللَّهِ فَلَهُ بِهِ حَسَنَةٌ، وَالْحَسَنَةُ بِعَشْرِ أَمْثَالِهَا",
+  en:"Whoever recites a letter of the Book of Allah earns a good deed, and each good deed is multiplied by ten.",
+  ur:"جو شخص کتاب اللہ کا ایک حرف پڑھے اسے ایک نیکی ملتی ہے اور ہر نیکی دس گنا ہوتی ہے۔",
+  tr:"Kim Allah'ın Kitabı'ndan bir harf okursa ona bir sevap vardır; her sevap da on katıyla verilir." },
+{ tags:["any"], src:"Sahih al-Bukhari 8 · Sahih Muslim 16",
+  ar:"بُنِيَ الْإِسْلَامُ عَلَى خَمْسٍ: شَهَادَةِ أَنْ لَا إِلَهَ إِلَّا اللَّهُ وَأَنَّ مُحَمَّدًا رَسُولُ اللَّهِ، وَإِقَامِ الصَّلَاةِ، وَإِيتَاءِ الزَّكَاةِ، وَحَجِّ الْبَيْتِ، وَصَوْمِ رَمَضَانَ",
+  en:"Islam is built on five: testifying that there is no god but Allah and Muhammad is His Messenger, establishing prayer, giving zakat, Hajj to the House, and fasting Ramadan.",
+  ur:"اسلام کی بنیاد پانچ چیزوں پر ہے: اس بات کی گواہی کہ اللہ کے سوا کوئی معبود نہیں اور محمد ﷺ اللہ کے رسول ہیں، نماز قائم کرنا، زکوٰۃ دینا، بیت اللہ کا حج کرنا اور رمضان کے روزے رکھنا۔",
+  tr:"İslam beş şey üzerine kurulmuştur: Allah'tan başka ilah olmadığına ve Muhammed'in O'nun elçisi olduğuna şahitlik etmek, namaz kılmak, zekât vermek, Beytullah'ı hacceylemek ve Ramazan orucunu tutmak." },
+{ tags:["any"], src:"Sahih Muslim 233",
+  ar:"الصَّلَوَاتُ الْخَمْسُ، وَالْجُمُعَةُ إِلَى الْجُمُعَةِ، وَرَمَضَانُ إِلَى رَمَضَانَ، مُكَفِّرَاتٌ مَا بَيْنَهُنَّ إِذَا اجْتَنَبَ الْكَبَائِرَ",
+  en:"The five daily prayers, Friday to Friday, and Ramadan to Ramadan are expiation for what is between them, as long as major sins are avoided.",
+  ur:"پانچ نمازیں، جمعہ سے جمعہ اور رمضان سے رمضان، ان کے درمیان ہونے والے گناہوں کا کفارہ ہیں بشرطیکہ کبیرہ گناہوں سے بچا جائے۔",
+  tr:"Beş vakit namaz, cumadan cumaya, ramazandan ramazana, büyük günahlardan kaçınıldığı sürece aralarındaki günahlara kefarettir." },
+{ tags:["any"], src:"Sahih al-Bukhari 574 · Sahih Muslim 635",
+  ar:"مَنْ صَلَّى الْبَرْدَيْنِ دَخَلَ الْجَنَّةَ",
+  en:"Whoever prays the two cool prayers (Fajr and Asr) will enter Paradise.",
+  ur:"جس نے دو ٹھنڈی نمازیں (فجر اور عصر) پڑھیں وہ جنت میں داخل ہوگا۔",
+  tr:"Kim iki serin vakit namazını (sabah ve ikindi) kılarsa cennete girer." },
+{ tags:["any"], src:"Sahih al-Bukhari 52 · Sahih Muslim 1599",
+  ar:"أَلَا وَإِنَّ فِي الْجَسَدِ مُضْغَةً إِذَا صَلَحَتْ صَلَحَ الْجَسَدُ كُلُّهُ، وَإِذَا فَسَدَتْ فَسَدَ الْجَسَدُ كُلُّهُ، أَلَا وَهِيَ الْقَلْبُ",
+  en:"Indeed, in the body there is a piece of flesh: if it is sound the whole body is sound, and if it is corrupt the whole body is corrupt. Indeed, it is the heart.",
+  ur:"سنو! جسم میں گوشت کا ایک لوتھڑا ہے، اگر وہ درست ہو تو سارا جسم درست رہتا ہے اور اگر وہ بگڑ جائے تو سارا جسم بگڑ جاتا ہے۔ سنو! وہ دل ہے۔",
+  tr:"Dikkat edin! Vücutta bir et parçası vardır; o salih olursa bütün vücut salih olur, o bozulursa bütün vücut bozulur. İşte o, kalptir." },
+{ tags:["any"], src:"Sahih al-Bukhari 6416",
+  ar:"كُنْ فِي الدُّنْيَا كَأَنَّكَ غَرِيبٌ أَوْ عَابِرُ سَبِيلٍ",
+  en:"Be in this world as if you were a stranger or a traveller.",
+  ur:"دنیا میں ایسے رہو گویا تم اجنبی ہو یا راستہ چلنے والے مسافر۔",
+  tr:"Dünyada sanki bir garip ya da yolcu gibi ol." },
+{ tags:["any"], src:"Sahih al-Bukhari 6412",
+  ar:"نِعْمَتَانِ مَغْبُونٌ فِيهِمَا كَثِيرٌ مِنَ النَّاسِ: الصِّحَّةُ وَالْفَرَاغُ",
+  en:"There are two blessings that many people lose out on: health and free time.",
+  ur:"دو نعمتیں ایسی ہیں جن میں بہت سے لوگ خسارے میں رہتے ہیں: صحت اور فراغت۔",
+  tr:"İki nimet vardır ki insanların çoğu bu ikisinde aldanmıştır: sağlık ve boş vakit." },
+];
+/* ---------- HADITHS (special days) ---------- */
+DB_HADITH.push(
+{ tags:["fri"], src:"Sahih Muslim 854",
+  ar:"خَيْرُ يَوْمٍ طَلَعَتْ عَلَيْهِ الشَّمْسُ يَوْمُ الْجُمُعَةِ: فِيهِ خُلِقَ آدَمُ، وَفِيهِ أُدْخِلَ الْجَنَّةَ، وَفِيهِ أُخْرِجَ مِنْهَا",
+  en:"The best day on which the sun rises is Friday: on it Adam was created, on it he entered Paradise, and on it he was taken out of it.",
+  ur:"سب سے بہتر دن جس پر سورج طلوع ہوتا ہے جمعہ کا دن ہے: اسی دن آدمؑ پیدا کیے گئے، اسی دن جنت میں داخل کیے گئے اور اسی دن اس سے نکالے گئے۔",
+  tr:"Güneşin doğduğu günlerin en hayırlısı cuma günüdür: Âdem o gün yaratıldı, o gün cennete konuldu ve o gün oradan çıkarıldı." },
+{ tags:["fri"], src:"Sahih al-Bukhari 935 · Sahih Muslim 852",
+  ar:"إِنَّ فِي الْجُمُعَةِ لَسَاعَةً لَا يُوَافِقُهَا عَبْدٌ مُسْلِمٌ وَهُوَ قَائِمٌ يُصَلِّي يَسْأَلُ اللَّهَ شَيْئًا إِلَّا أَعْطَاهُ إِيَّاهُ",
+  en:"On Friday there is an hour in which no Muslim servant stands praying and asks Allah for something except that He gives it to him.",
+  ur:"جمعہ میں ایک ایسی گھڑی ہے کہ کوئی مسلمان بندہ اس وقت نماز میں کھڑا اللہ سے کچھ مانگے تو اللہ اسے وہ ضرور عطا فرماتا ہے۔",
+  tr:"Cuma gününde öyle bir an vardır ki, bir Müslüman kul namaz kılarken o ana rastlar da Allah'tan bir şey isterse, Allah onu mutlaka verir." },
+{ tags:["fri"], src:"Sahih al-Bukhari 879 · Sahih Muslim 846",
+  ar:"غُسْلُ يَوْمِ الْجُمُعَةِ وَاجِبٌ عَلَى كُلِّ مُحْتَلِمٍ",
+  en:"Taking a bath on Friday is a duty on every adult (who attends Jumu'ah).",
+  ur:"جمعہ کے دن غسل کرنا ہر بالغ پر لازم (تاکیدی سنت) ہے۔",
+  tr:"Cuma günü yıkanmak, ergenlik çağına gelmiş herkes için gereklidir (müekked sünnettir)." },
+{ tags:["fri"], src:"Sunan Abi Dawud 1047 (Sahih)",
+  ar:"إِنَّ مِنْ أَفْضَلِ أَيَّامِكُمْ يَوْمَ الْجُمُعَةِ، فَأَكْثِرُوا عَلَيَّ مِنَ الصَّلَاةِ فِيهِ، فَإِنَّ صَلَاتَكُمْ مَعْرُوضَةٌ عَلَيَّ",
+  en:"Among the best of your days is Friday, so send many blessings upon me on it, for your blessings are presented to me.",
+  ur:"تمہارے بہترین دنوں میں جمعہ کا دن ہے، اس دن مجھ پر کثرت سے درود بھیجا کرو، کیونکہ تمہارا درود مجھ پر پیش کیا جاتا ہے۔",
+  tr:"Günlerinizin en faziletlilerinden biri cuma günüdür; o gün bana çokça salât getirin, çünkü salâtınız bana arz edilir." },
+{ tags:["fri"], src:"Al-Hakim 2/368 (Sahih — al-Albani)",
+  ar:"مَنْ قَرَأَ سُورَةَ الْكَهْفِ يَوْمَ الْجُمُعَةِ أَضَاءَ لَهُ مِنَ النُّورِ مَا بَيْنَ الْجُمُعَتَيْنِ",
+  en:"Whoever recites Surah al-Kahf on Friday, a light will shine for him between the two Fridays.",
+  ur:"جو شخص جمعہ کے دن سورۃ الکہف پڑھے، اس کے لیے دو جمعوں کے درمیان نور روشن ہو جاتا ہے۔",
+  tr:"Kim cuma günü Kehf suresini okursa, iki cuma arasını kaplayan bir nur ona ışık verir." },
+{ tags:["ram"], src:"Sahih al-Bukhari 38 · Sahih Muslim 760",
+  ar:"مَنْ صَامَ رَمَضَانَ إِيمَانًا وَاحْتِسَابًا غُفِرَ لَهُ مَا تَقَدَّمَ مِنْ ذَنْبِهِ",
+  en:"Whoever fasts Ramadan out of faith and seeking reward, his past sins will be forgiven.",
+  ur:"جس نے ایمان اور ثواب کی نیت سے رمضان کے روزے رکھے، اس کے پچھلے گناہ معاف کر دیے جاتے ہیں۔",
+  tr:"Kim iman ederek ve sevabını Allah'tan umarak Ramazan orucunu tutarsa, geçmiş günahları bağışlanır." },
+{ tags:["ram"], src:"Sahih al-Bukhari 1899 · Sahih Muslim 1079",
+  ar:"إِذَا دَخَلَ رَمَضَانُ فُتِّحَتْ أَبْوَابُ الْجَنَّةِ، وَغُلِّقَتْ أَبْوَابُ النَّارِ، وَصُفِّدَتِ الشَّيَاطِينُ",
+  en:"When Ramadan begins, the gates of Paradise are opened, the gates of Hell are closed, and the devils are chained.",
+  ur:"جب رمضان آتا ہے تو جنت کے دروازے کھول دیے جاتے ہیں، جہنم کے دروازے بند کر دیے جاتے ہیں اور شیاطین جکڑ دیے جاتے ہیں۔",
+  tr:"Ramazan girdiğinde cennet kapıları açılır, cehennem kapıları kapanır ve şeytanlar zincire vurulur." },
+{ tags:["ram"], src:"Sahih al-Bukhari 1904 · Sahih Muslim 1151",
+  ar:"لِلصَّائِمِ فَرْحَتَانِ: فَرْحَةٌ عِنْدَ فِطْرِهِ، وَفَرْحَةٌ عِنْدَ لِقَاءِ رَبِّهِ",
+  en:"The fasting person has two joys: a joy when he breaks his fast, and a joy when he meets his Lord.",
+  ur:"روزہ دار کے لیے دو خوشیاں ہیں: ایک افطار کے وقت اور ایک اپنے رب سے ملاقات کے وقت۔",
+  tr:"Oruçlunun iki sevinci vardır: biri orucunu açtığı zamanki sevinci, diğeri Rabbine kavuştuğu zamanki sevinci." },
+{ tags:["ram"], src:"Sahih al-Bukhari 1894 · Sahih Muslim 1151",
+  ar:"الصِّيَامُ جُنَّةٌ، فَإِذَا كَانَ يَوْمُ صَوْمِ أَحَدِكُمْ فَلَا يَرْفُثْ وَلَا يَصْخَبْ",
+  en:"Fasting is a shield; so when one of you is fasting, let him not speak obscenely or shout.",
+  ur:"روزہ ڈھال ہے، لہٰذا جب تم میں سے کسی کا روزہ ہو تو نہ فحش بات کرے اور نہ شور مچائے۔",
+  tr:"Oruç bir kalkandır. Biriniz oruçlu olduğu gün kötü söz söylemesin ve bağırıp çağırmasın." },
+{ tags:["ram"], src:"Sunan Abi Dawud 2357 (Hasan)",
+  ar:"ذَهَبَ الظَّمَأُ وَابْتَلَّتِ الْعُرُوقُ وَثَبَتَ الْأَجْرُ إِنْ شَاءَ اللَّهُ",
+  en:"The thirst has gone, the veins are moistened, and the reward is confirmed, if Allah wills. (Said when breaking the fast.)",
+  ur:"پیاس بجھ گئی، رگیں تر ہو گئیں اور اجر ان شاء اللہ ثابت ہو گیا۔ (افطار کے وقت کی دعا)",
+  tr:"Susuzluk gitti, damarlar ıslandı ve inşallah ecir sabit oldu. (İftar duası)" },
+{ tags:["laylat"], src:"Sahih al-Bukhari 1901 · Sahih Muslim 760",
+  ar:"مَنْ قَامَ لَيْلَةَ الْقَدْرِ إِيمَانًا وَاحْتِسَابًا غُفِرَ لَهُ مَا تَقَدَّمَ مِنْ ذَنْبِهِ",
+  en:"Whoever stands in prayer on Laylat al-Qadr out of faith and seeking reward, his past sins will be forgiven.",
+  ur:"جو شخص ایمان اور ثواب کی نیت سے شبِ قدر میں قیام کرے، اس کے پچھلے گناہ معاف کر دیے جاتے ہیں۔",
+  tr:"Kim iman ederek ve sevabını umarak Kadir Gecesi'ni ibadetle geçirirse, geçmiş günahları bağışlanır." },
+{ tags:["laylat"], src:"Sunan at-Tirmidhi 3513 · Sunan Ibn Majah 3850 (Sahih)",
+  ar:"اللَّهُمَّ إِنَّكَ عَفُوٌّ تُحِبُّ الْعَفْوَ فَاعْفُ عَنِّي",
+  en:"O Allah, You are Most Forgiving and You love forgiveness, so forgive me. (The Prophet taught this to Aisha for Laylat al-Qadr.)",
+  ur:"اے اللہ! تو بہت معاف کرنے والا ہے، معافی کو پسند کرتا ہے، پس مجھے معاف فرما دے۔ (نبی ﷺ نے شبِ قدر کے لیے عائشہؓ کو یہ دعا سکھائی)",
+  tr:"Allah'ım! Sen çok affedicisin, affı seversin; beni de affet. (Peygamberimiz bunu Kadir Gecesi için Hz. Aişe'ye öğretti.)" },
+{ tags:["laylat"], src:"Sahih al-Bukhari 2017",
+  ar:"تَحَرَّوْا لَيْلَةَ الْقَدْرِ فِي الْوِتْرِ مِنَ الْعَشْرِ الْأَوَاخِرِ مِنْ رَمَضَانَ",
+  en:"Seek Laylat al-Qadr in the odd nights of the last ten nights of Ramadan.",
+  ur:"شبِ قدر کو رمضان کے آخری عشرے کی طاق راتوں میں تلاش کرو۔",
+  tr:"Kadir Gecesi'ni Ramazan'ın son on gününün tek gecelerinde arayın." },
+{ tags:["eidf","eida"], src:"Sahih al-Bukhari 952 · Sahih Muslim 892",
+  ar:"إِنَّ لِكُلِّ قَوْمٍ عِيدًا، وَهَذَا عِيدُنَا",
+  en:"Every people have a festival, and this is our festival.",
+  ur:"ہر قوم کی ایک عید ہوتی ہے اور یہ ہماری عید ہے۔",
+  tr:"Her milletin bir bayramı vardır; bu da bizim bayramımızdır." },
+{ tags:["eidf"], src:"Sunan Abi Dawud 1609 (Hasan)",
+  ar:"فَرَضَ رَسُولُ اللَّهِ ﷺ زَكَاةَ الْفِطْرِ طُهْرَةً لِلصَّائِمِ مِنَ اللَّغْوِ وَالرَّفَثِ وَطُعْمَةً لِلْمَسَاكِينِ",
+  en:"The Messenger of Allah ﷺ made Zakat al-Fitr obligatory as a purification for the fasting person from idle talk and obscenity, and as food for the poor.",
+  ur:"رسول اللہ ﷺ نے صدقۂ فطر کو روزے دار کے لیے لغو اور فحش باتوں سے پاکیزگی اور مساکین کے لیے خوراک کے طور پر فرض کیا۔",
+  tr:"Allah'ın Resulü ﷺ fıtır sadakasını, oruçluyu boş ve kötü sözlerden temizlemek ve yoksullara yiyecek olmak üzere farz kıldı." },
+{ tags:["eida"], src:"Sahih Muslim 1141",
+  ar:"أَيَّامُ التَّشْرِيقِ أَيَّامُ أَكْلٍ وَشُرْبٍ وَذِكْرٍ لِلَّهِ",
+  en:"The days of Tashreeq are days of eating, drinking and remembering Allah.",
+  ur:"ایامِ تشریق کھانے پینے اور اللہ کے ذکر کے دن ہیں۔",
+  tr:"Teşrik günleri yeme, içme ve Allah'ı zikretme günleridir." },
+{ tags:["dhh"], src:"Sahih al-Bukhari 969",
+  ar:"مَا الْعَمَلُ فِي أَيَّامٍ أَفْضَلَ مِنْهَا فِي هَذِهِ",
+  en:"There are no days in which good deeds are better than in these (the first ten days of Dhul-Hijjah).",
+  ur:"کسی دن کا نیک عمل ان دنوں (ذوالحجہ کے پہلے دس دن) کے عمل سے افضل نہیں۔",
+  tr:"Hiçbir günde yapılan amel, bu günlerde (Zilhicce'nin ilk on günü) yapılandan daha faziletli değildir." },
+{ tags:["arafah"], src:"Sahih Muslim 1162",
+  ar:"صِيَامُ يَوْمِ عَرَفَةَ أَحْتَسِبُ عَلَى اللَّهِ أَنْ يُكَفِّرَ السَّنَةَ الَّتِي قَبْلَهُ وَالسَّنَةَ الَّتِي بَعْدَهُ",
+  en:"Fasting the Day of Arafah, I hope from Allah, will expiate the sins of the year before it and the year after it.",
+  ur:"عرفہ کے دن کا روزہ، مجھے اللہ سے امید ہے کہ اس سے پچھلے اور اگلے سال کے گناہوں کا کفارہ بن جائے گا۔",
+  tr:"Arefe günü orucunun, ondan önceki ve sonraki yılın günahlarına kefaret olacağını Allah'tan umarım." },
+{ tags:["arafah"], src:"Sunan at-Tirmidhi 3585 (Hasan)",
+  ar:"خَيْرُ الدُّعَاءِ دُعَاءُ يَوْمِ عَرَفَةَ، وَخَيْرُ مَا قُلْتُ أَنَا وَالنَّبِيُّونَ مِنْ قَبْلِي: لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ",
+  en:"The best supplication is the supplication of the Day of Arafah, and the best of what I and the prophets before me have said is: 'La ilaha illallahu wahdahu la sharika lah.'",
+  ur:"بہترین دعا یومِ عرفہ کی دعا ہے، اور بہترین بات جو میں نے اور مجھ سے پہلے انبیاء نے کہی: «لا الہ الا اللہ وحدہ لا شریک لہ»۔",
+  tr:"Duaların en hayırlısı Arefe günü duasıdır. Benim ve benden önceki peygamberlerin söylediği sözlerin en hayırlısı: 'Lâ ilâhe illallahü vahdehû lâ şerîke leh'tir." },
+{ tags:["ashura"], src:"Sahih Muslim 1162",
+  ar:"صِيَامُ يَوْمِ عَاشُورَاءَ أَحْتَسِبُ عَلَى اللَّهِ أَنْ يُكَفِّرَ السَّنَةَ الَّتِي قَبْلَهُ",
+  en:"Fasting the Day of Ashura, I hope from Allah, will expiate the sins of the previous year.",
+  ur:"عاشوراء کے دن کا روزہ، مجھے اللہ سے امید ہے کہ پچھلے سال کے گناہوں کا کفارہ بن جائے گا۔",
+  tr:"Âşûrâ günü orucunun, geçen yılın günahlarına kefaret olacağını Allah'tan umarım." }
+);
+/* ---------- AYAHS  [surah, ayah, tags] ---------- */
+const DB_AYAH = [
+ [2,152],[2,153],[2,186],[2,255],[2,286],[2,45],[2,201],[3,8],[3,139],[3,159],[3,173],[3,185],
+ [7,56],[13,28],[14,7],[16,97],[17,80],[20,25],[20,114],[21,87],[25,74],[29,45],[29,69],[33,41],
+ [39,10],[39,53],[40,60],[41,34],[49,10],[49,13],[51,56],[59,18],[64,11],[65,2],[65,3],[93,5],[94,5],[94,6],
+ [62,9,"fri"],[62,10,"fri"],[33,56,"fri"],[18,10,"fri"],[18,110,"fri"],
+ [2,183,"ram"],[2,184,"ram"],[2,185,"ram eidf"],[2,186,"ram laylat"],[44,3,"ram laylat"],
+ [97,1,"laylat ram"],[97,2,"laylat ram"],[97,3,"laylat ram"],
+ [87,14,"eidf"],[87,15,"eidf"],[10,58,"eidf"],
+ [22,37,"eida"],[108,2,"eida"],[2,203,"eida dhh"],[22,28,"eida dhh"],[22,27,"dhh arafah"],
+ [5,3,"arafah"],[2,199,"arafah"],
+ [20,80,"ashura"],[2,50,"ashura"]
+].map((x) => ({ s: x[0], a: x[1], tags: x[2] ? x[2].split(" ") : ["any"] }));
+/* ---------- RECOMMENDED RECITATIONS ---------- */
+const DB_REC = {
+ ikhlas:{ n:112, chip:"Sunnah", tag:{en:"Equals a third of the Qur'an", ur:"ایک تہائی قرآن کے برابر", tr:"Kur'an'ın üçte birine denktir"},
+   v:{en:"Surah al-Ikhlas is equal to a third of the Qur'an. Reciting it with al-Falaq and an-Nas three times in the morning and evening will suffice you against everything.",
+      ur:"سورۃ الاخلاص تہائی قرآن کے برابر ہے۔ اسے سورۃ الفلق اور سورۃ الناس کے ساتھ صبح اور شام تین تین بار پڑھنا ہر چیز سے کفایت کرتا ہے۔",
+      tr:"İhlâs suresi Kur'an'ın üçte birine denktir. Felak ve Nâs sureleriyle birlikte sabah akşam üçer defa okumak, sizi her şeye karşı yeter." },
+   src:"Sahih al-Bukhari 5013 · Sunan Abi Dawud 5082 (Hasan)" },
+ falaq:{ n:113, chip:"Sunnah", tag:{en:"Protection morning and evening", ur:"صبح و شام حفاظت", tr:"Sabah akşam korunma"},
+   v:{en:"Recite Qul Huwa Allahu Ahad and the two Mu'awwidhat (al-Falaq and an-Nas) three times when you reach the evening and the morning; they will suffice you against everything.",
+      ur:"صبح اور شام تین بار «قل ھو اللہ احد» اور معوذتین (الفلق اور الناس) پڑھو، یہ ہر چیز سے تمہیں کافی ہو جائیں گی۔",
+      tr:"Akşama ve sabaha erdiğinde üç defa İhlâs, Felak ve Nâs surelerini oku; bunlar seni her şeye karşı yeter." },
+   src:"Sunan Abi Dawud 5082 · Sunan at-Tirmidhi 3575 (Hasan)" },
+ nas:{ n:114, chip:"Sunnah", tag:{en:"Seeking refuge in Allah", ur:"اللہ کی پناہ", tr:"Allah'a sığınma"},
+   v:{en:"Verses were revealed tonight the like of which has never been seen: 'Qul a'udhu bi rabbil-falaq' and 'Qul a'udhu bi rabbin-nas'.",
+      ur:"آج رات ایسی آیات نازل ہوئی ہیں جن جیسی کبھی نہیں دیکھی گئیں: «قل اعوذ برب الفلق» اور «قل اعوذ برب الناس»۔",
+      tr:"Bu gece benzeri görülmemiş âyetler indirildi: 'Kul eûzü bi rabbil-felak' ve 'Kul eûzü bi rabbin-nâs'." },
+   src:"Sahih Muslim 814" },
+ kursi:{ custom:true, ar:"آيَةُ الْكُرْسِيّ", title:"Āyat al-Kursī", count:1, chip:"Sunnah", tag:{en:"Surah al-Baqarah 2:255", ur:"سورۃ البقرہ ۲:۲۵۵", tr:"Bakara 2:255"},
+   v:{en:"Whoever recites Ayat al-Kursi after every obligatory prayer, nothing prevents him from entering Paradise except death.",
+      ur:"جو شخص ہر فرض نماز کے بعد آیت الکرسی پڑھے، اسے جنت میں داخل ہونے سے موت کے سوا کوئی چیز نہیں روکتی۔",
+      tr:"Kim her farz namazdan sonra Âyetü'l-Kürsî'yi okursa, onu cennete girmekten ölümden başka bir şey alıkoymaz." },
+   src:"An-Nasa'i, as-Sunan al-Kubra 9848 (Sahih — al-Albani)" },
+ istighfar:{ custom:true, ar:"سَيِّدُ الِاسْتِغْفَار", title:"Sayyid al-Istighfār", count:1, chip:"Sunnah", tag:{en:"The master of seeking forgiveness", ur:"استغفار کا سردار", tr:"İstiğfarın efendisi"},
+   v:{en:"Whoever says it during the day with firm faith and dies that day before evening is among the people of Paradise; and whoever says it at night with firm faith and dies before morning is likewise.",
+      ur:"جو شخص دن میں یقین کے ساتھ اسے پڑھے اور شام سے پہلے مر جائے وہ جنتی ہے، اور جو رات میں یقین کے ساتھ پڑھے اور صبح سے پہلے مر جائے وہ بھی جنتی ہے۔",
+      tr:"Kim gündüz bunu kesin bir inançla okur ve akşamdan önce ölürse cennetliktir; kim gece okur ve sabahtan önce ölürse o da cennetliktir." },
+   src:"Sahih al-Bukhari 6306" },
+ baqara_end:{ custom:true, ar:"خَوَاتِيمُ سُورَةِ الْبَقَرَة", title:"Last two verses of Al-Baqarah", count:2, chip:"Sunnah", tag:{en:"Āmana ar-Rasūl · 2:285–286", ur:"آمن الرسول · ۲:۲۸۵–۲۸۶", tr:"Âmener-Resûl · 2:285–286"},
+   v:{en:"Whoever recites the last two verses of Surat al-Baqarah at night, they will suffice him.",
+      ur:"جو شخص رات کو سورۃ البقرہ کی آخری دو آیات پڑھ لے، وہ اس کے لیے کافی ہو جاتی ہیں۔",
+      tr:"Kim geceleyin Bakara suresinin son iki âyetini okursa, bu iki âyet ona yeter." },
+   src:"Sahih al-Bukhari 5009 · Sahih Muslim 807" },
+ mulk:{ n:67, chip:"Sunnah", tag:{en:"The protector", ur:"نجات دینے والی", tr:"Koruyucu sure"},
+   v:{en:"There is a surah of thirty verses that intercedes for its reciter until he is forgiven: Tabarak alladhi bi-yadihi al-mulk.",
+      ur:"قرآن میں تیس آیات کی ایک سورت ہے جو اپنے پڑھنے والے کی سفارش کرتی رہتی ہے یہاں تک کہ اسے بخش دیا جائے: «تبارک الذی بیدہ الملک»۔",
+      tr:"Kur'an'da otuz âyetlik bir sure vardır; okuyanı bağışlanıncaya kadar şefaat eder: Tebârekellezî." },
+   src:"Sunan Abi Dawud 1400 · Sunan at-Tirmidhi 2891 (Hasan)" },
+ sajdah_sleep:{ n:32, chip:"Sunnah", tag:{en:"Before sleeping", ur:"سونے سے پہلے", tr:"Uyumadan önce"},
+   v:{en:"The Prophet ﷺ would not sleep until he had recited Alif-Lam-Mim Tanzil (as-Sajdah) and Tabarak alladhi bi-yadihi al-mulk (al-Mulk).",
+      ur:"نبی ﷺ اس وقت تک نہ سوتے جب تک «الم تنزیل» (السجدہ) اور «تبارک الذی بیدہ الملک» (الملک) نہ پڑھ لیتے۔",
+      tr:"Peygamberimiz ﷺ, Elif-Lâm-Mîm Tenzîl (Secde) ve Tebârekellezî (Mülk) surelerini okumadan uyumazdı." },
+   src:"Sunan at-Tirmidhi 3404 (Sahih — al-Albani)" },
+ kahf:{ n:18, chip:"Friday", tag:{en:"A light between two Fridays", ur:"دو جمعوں کے درمیان نور", tr:"İki cuma arası nur"},
+   v:{en:"Whoever recites Surah al-Kahf on Friday, a light will shine for him between the two Fridays.",
+      ur:"جو شخص جمعہ کے دن سورۃ الکہف پڑھے، اس کے لیے دو جمعوں کے درمیان نور روشن ہو جاتا ہے۔",
+      tr:"Kim cuma günü Kehf suresini okursa, iki cuma arasını kaplayan bir nur ona ışık verir." },
+   src:"Al-Hakim 2/368 (Sahih — al-Albani)" },
+ sajdah_fri:{ n:32, chip:"Sunnah", tag:{en:"Recited in Friday Fajr", ur:"جمعہ کی فجر میں", tr:"Cuma sabahında"},
+   v:{en:"On Friday in the Fajr prayer the Prophet ﷺ used to recite 'Alif-Lam-Mim Tanzil' (as-Sajdah) and 'Hal ata 'alal-insan' (al-Insan).",
+      ur:"نبی ﷺ جمعہ کے دن فجر میں «الم تنزیل» (السجدہ) اور «ھل اتی علی الانسان» (الانسان) پڑھا کرتے تھے۔",
+      tr:"Peygamberimiz ﷺ cuma günü sabah namazında Secde ve İnsan surelerini okurdu." },
+   src:"Sahih al-Bukhari 891 · Sahih Muslim 880" },
+ jumuah:{ n:62, chip:"Sunnah", tag:{en:"The Friday surah", ur:"جمعہ کی سورت", tr:"Cuma suresi"},
+   v:{en:"The Prophet ﷺ used to recite Surah al-Jumu'ah and Surah al-Munafiqun in the Friday prayer.",
+      ur:"نبی ﷺ جمعہ کی نماز میں سورۃ الجمعہ اور سورۃ المنافقون پڑھا کرتے تھے۔",
+      tr:"Peygamberimiz ﷺ cuma namazında Cuma ve Münâfikûn surelerini okurdu." },
+   src:"Sahih Muslim 877" },
+ salawat:{ custom:true, ar:"الصَّلَاةُ عَلَى النَّبِيِّ ﷺ", title:"Ṣalāt upon the Prophet ﷺ", count:0, chip:"Sunnah", tag:{en:"Allāhumma ṣalli 'alā Muḥammad", ur:"اللہم صل علی محمد", tr:"Allâhümme salli alâ Muhammed"},
+   v:{en:"Whoever sends blessings upon me once, Allah will send blessings upon him ten times.",
+      ur:"جو مجھ پر ایک مرتبہ درود بھیجے، اللہ اس پر دس رحمتیں نازل فرماتا ہے۔",
+      tr:"Kim bana bir defa salât okursa, Allah ona on defa salât eder." },
+   src:"Sahih Muslim 408" },
+ baqarah:{ n:2, chip:"Sunnah", tag:{en:"Blessing in reciting it", ur:"اس کی تلاوت میں برکت", tr:"Okumasında bereket var"},
+   v:{en:"Recite Surah al-Baqarah, for taking it up is a blessing, leaving it is a loss, and the sorcerers cannot withstand it.",
+      ur:"سورۃ البقرہ پڑھا کرو، کیونکہ اسے لینا برکت ہے اور چھوڑ دینا حسرت ہے، اور باطل پرست اس کی طاقت نہیں رکھتے۔",
+      tr:"Bakara suresini okuyun; çünkü onu almak bereket, terk etmek hasrettir; bâtıl ehli ona güç yetiremez." },
+   src:"Sahih Muslim 804" },
+ imran:{ n:3, chip:"Sunnah", tag:{en:"The two radiant surahs", ur:"دو روشن سورتیں", tr:"İki nurlu sure"},
+   v:{en:"Recite the two radiant ones, al-Baqarah and Al 'Imran: on the Day of Resurrection they will come like two clouds, shading their reciters.",
+      ur:"دو روشن سورتیں، البقرہ اور آل عمران پڑھا کرو، قیامت کے دن یہ دو بادلوں کی طرح آئیں گی اور اپنے پڑھنے والوں پر سایہ کریں گی۔",
+      tr:"İki nurlu sureyi, Bakara ve Âl-i İmrân'ı okuyun; kıyamet günü iki bulut gibi gelip okuyanlarına gölge yapacaklar." },
+   src:"Sahih Muslim 804–805" },
+ quran_intercede:{ custom:true, ar:"تِلَاوَةُ الْقُرْآنِ فِي رَمَضَان", title:"Recite the Qur'an this Ramadan", count:0, chip:"Sunnah", tag:{en:"Fasting and the Qur'an intercede", ur:"روزہ اور قرآن سفارش کریں گے", tr:"Oruç ve Kur'an şefaat eder"},
+   v:{en:"Fasting and the Qur'an will intercede for the servant on the Day of Resurrection. Fasting will say: 'I prevented him from food and desire, so let me intercede for him.' The Qur'an will say: 'I prevented him from sleep at night, so let me intercede for him.' And their intercession will be accepted.",
+      ur:"روزہ اور قرآن قیامت کے دن بندے کی سفارش کریں گے۔ روزہ کہے گا: میں نے اسے کھانے اور خواہش سے روکا، میری سفارش قبول کر۔ قرآن کہے گا: میں نے اسے رات کو سونے سے روکا، میری سفارش قبول کر۔ پس دونوں کی سفارش قبول کی جائے گی۔",
+      tr:"Oruç ve Kur'an kıyamet günü kul için şefaat eder. Oruç: 'Onu yemekten ve şehvetten alıkoydum' der; Kur'an: 'Onu geceleyin uykudan alıkoydum' der. İkisinin şefaati kabul edilir." },
+   src:"Musnad Ahmad 6626 (Sahih — al-Albani)" },
+ dua_iftar:{ custom:true, ar:"دُعَاءُ الْإِفْطَار", title:"Du'ā at breaking the fast", count:1, chip:"Sunnah", tag:{en:"Dhahaba aẓ-ẓama'u…", ur:"ذھب الظمأ…", tr:"Zehebe'z-zame'u…"},
+   v:{en:"When the Prophet ﷺ broke his fast he would say: 'Dhahaba az-zama'u wa'btallatil-'uruqu wa thabatal-ajru in sha Allah' — The thirst has gone, the veins are moistened and the reward is confirmed, if Allah wills.",
+      ur:"نبی ﷺ جب افطار فرماتے تو کہتے: «ذھب الظمأ وابتلت العروق وثبت الاجر ان شاء اللہ» — پیاس بجھ گئی، رگیں تر ہو گئیں اور ان شاء اللہ اجر ثابت ہو گیا۔",
+      tr:"Peygamberimiz ﷺ orucunu açtığında şöyle derdi: 'Zehebe'z-zame'u veb'tellethil-urûku ve sebetel-ecru inşaallah' — Susuzluk gitti, damarlar ıslandı, inşallah ecir sabit oldu." },
+   src:"Sunan Abi Dawud 2357 (Hasan)" },
+ qiyam:{ custom:true, ar:"قِيَامُ رَمَضَان", title:"Qiyām of Ramadan (Tarāwīḥ)", count:0, chip:"Sunnah", tag:{en:"Night prayer in Ramadan", ur:"رمضان کی رات کی نماز", tr:"Ramazan gece namazı"},
+   v:{en:"Whoever stands in prayer during Ramadan out of faith and seeking reward, his past sins will be forgiven.",
+      ur:"جو شخص ایمان اور ثواب کی نیت سے رمضان میں قیام کرے، اس کے پچھلے گناہ معاف کر دیے جاتے ہیں۔",
+      tr:"Kim iman ederek ve sevabını umarak Ramazan'da kıyam ederse, geçmiş günahları bağışlanır." },
+   src:"Sahih al-Bukhari 37 · Sahih Muslim 759" },
+ qadr:{ n:97, chip:"Sunnah", tag:{en:"Better than a thousand months", ur:"ہزار مہینوں سے بہتر", tr:"Bin aydan hayırlı"},
+   v:{en:"The Night of Decree is better than a thousand months (97:3). Whoever stands in prayer on it out of faith and seeking reward, his past sins will be forgiven.",
+      ur:"شبِ قدر ہزار مہینوں سے بہتر ہے (۹۷:۳)۔ جو شخص ایمان اور ثواب کی نیت سے اس رات قیام کرے، اس کے پچھلے گناہ معاف کر دیے جاتے ہیں۔",
+      tr:"Kadir Gecesi bin aydan hayırlıdır (97:3). Kim iman ederek ve sevabını umarak o gece kıyam ederse, geçmiş günahları bağışlanır." },
+   src:"Qur'an 97:3 · Sahih al-Bukhari 1901" },
+ dua_qadr:{ custom:true, ar:"دُعَاءُ لَيْلَةِ الْقَدْر", title:"Du'ā of Laylat al-Qadr", count:1, chip:"Sunnah", tag:{en:"Allāhumma innaka 'afuwwun…", ur:"اللہم انک عفو…", tr:"Allâhümme inneke afüvvün…"},
+   v:{en:"Aisha asked: 'If I find Laylat al-Qadr, what should I say?' He ﷺ said: 'Say: Allahumma innaka 'afuwwun tuhibbul-'afwa fa'fu 'anni — O Allah, You are Most Forgiving and love forgiveness, so forgive me.'",
+      ur:"عائشہؓ نے پوچھا: اگر مجھے شبِ قدر مل جائے تو کیا کہوں؟ آپ ﷺ نے فرمایا: کہو «اللہم انک عفو تحب العفو فاعف عنی» — اے اللہ! تو معاف کرنے والا ہے، معافی کو پسند کرتا ہے، پس مجھے معاف کر دے۔",
+      tr:"Hz. Âişe: 'Kadir Gecesi'ne rastlarsam ne diyeyim?' diye sordu. Peygamberimiz ﷺ: 'De ki: Allâhümme inneke afüvvün tühıbbü'l-afve fa'fu annî' buyurdu." },
+   src:"Sunan at-Tirmidhi 3513 · Sunan Ibn Majah 3850 (Sahih)" },
+ ala:{ n:87, chip:"Sunnah", tag:{en:"Recited in the Eid prayer", ur:"عید کی نماز میں", tr:"Bayram namazında"},
+   v:{en:"In the two Eids and on Friday the Prophet ﷺ used to recite 'Sabbih isma rabbikal-A'la' and 'Hal ataka hadithul-Ghashiyah'.",
+      ur:"نبی ﷺ دونوں عیدوں اور جمعہ میں «سبح اسم ربک الاعلی» اور «ھل اتاک حدیث الغاشیہ» پڑھا کرتے تھے۔",
+      tr:"Peygamberimiz ﷺ iki bayramda ve cuma günü A'lâ ve Gâşiye surelerini okurdu." },
+   src:"Sahih Muslim 878" },
+ ghashiyah:{ n:88, chip:"Sunnah", tag:{en:"Recited in the Eid prayer", ur:"عید کی نماز میں", tr:"Bayram namazında"},
+   v:{en:"In the two Eids and on Friday the Prophet ﷺ used to recite 'Sabbih isma rabbikal-A'la' and 'Hal ataka hadithul-Ghashiyah'.",
+      ur:"نبی ﷺ دونوں عیدوں اور جمعہ میں «سبح اسم ربک الاعلی» اور «ھل اتاک حدیث الغاشیہ» پڑھا کرتے تھے۔",
+      tr:"Peygamberimiz ﷺ iki bayramda ve cuma günü A'lâ ve Gâşiye surelerini okurdu." },
+   src:"Sahih Muslim 878" },
+ qaf:{ n:50, chip:"Sunnah", tag:{en:"Also recited in Eid", ur:"عید میں بھی", tr:"Bayramda da okunurdu"},
+   v:{en:"The Prophet ﷺ used to recite Surah Qaf in the first rak'ah and Surah al-Qamar in the second in the Eid prayers.",
+      ur:"نبی ﷺ عید کی نماز میں پہلی رکعت میں سورۃ ق اور دوسری میں سورۃ القمر پڑھا کرتے تھے۔",
+      tr:"Peygamberimiz ﷺ bayram namazlarında birinci rekâtta Kâf, ikinci rekâtta Kamer suresini okurdu." },
+   src:"Sahih Muslim 891" },
+ takbir:{ custom:true, ar:"تَكْبِيرُ الْعِيد", title:"Takbīr of Eid", count:0, chip:"Sunnah", tag:{en:"Allāhu akbar, Allāhu akbar…", ur:"اللہ اکبر، اللہ اکبر…", tr:"Allâhü ekber, Allâhü ekber…"},
+   v:{en:"'…so that you complete the period and glorify Allah for having guided you, and perhaps you will be grateful.'",
+      ur:"«…تاکہ تم گنتی پوری کرو اور اللہ کی بڑائی بیان کرو کہ اس نے تمہیں ہدایت دی اور تاکہ تم شکر کرو۔»",
+      tr:"'…sayıyı tamamlamanız ve size doğru yolu göstermesine karşılık Allah'ı yüceltmeniz içindir; umulur ki şükredersiniz.'" },
+   src:"Qur'an 2:185" },
+ dua_arafah:{ custom:true, ar:"دُعَاءُ يَوْمِ عَرَفَة", title:"Du'ā of the Day of Arafah", count:1, chip:"Sunnah", tag:{en:"The best supplication", ur:"بہترین دعا", tr:"Duaların en hayırlısı"},
+   v:{en:"The best supplication is the supplication of the Day of Arafah, and the best of what I and the prophets before me said is: 'La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamdu wa huwa 'ala kulli shay'in qadir.'",
+      ur:"بہترین دعا یومِ عرفہ کی دعا ہے، اور بہترین کلمہ جو میں نے اور مجھ سے پہلے انبیاء نے کہا: «لا الہ الا اللہ وحدہ لا شریک لہ، لہ الملک ولہ الحمد وھو علی کل شیء قدیر»۔",
+      tr:"Duaların en hayırlısı Arefe günü duasıdır; benim ve benden önceki peygamberlerin söylediklerinin en hayırlısı: 'Lâ ilâhe illallahü vahdehû lâ şerîke leh, lehü'l-mülkü ve lehü'l-hamdü ve hüve alâ külli şey'in kadîr'." },
+   src:"Sunan at-Tirmidhi 3585 (Hasan)" }
+};
+/* ===================================================================== LOGIC */
+  if (window.__dbWired) return;
+  window.__dbWired = true;
+
+  /* Hijri dates come from the device (Umm al-Qura). Local moon-sighting can differ by a day:
+     set to -1 (a day behind Saudi, e.g. Pakistan/India) or +1 if the special days come one day early/late. */
+  const HIJRI_OFFSET_DAYS = 0;
+
+  const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const lang = () => { try { return (store.getLanguage && store.getLanguage()) || "en"; } catch (e) { return "en"; } };
+  const L = (o) => (o && (o[lang()] || o.en)) || "";
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const surahInfo = (n) => (state.surahs || []).find((s) => Number(s.number) === Number(n)) || {};
+
+  const IC = {
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+    hadith: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.3 5.2 8 4.7 4.2 5v12.2c3.6-.3 5.8.2 7.8 1.6 2-1.4 4.2-1.9 7.8-1.6V5c-3.8-.3-6.1.2-7.8 1.5zM12 6.5v12.3"/></svg>',
+    ayah: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="3"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>',
+    spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>',
+    book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.3 5.2 8 4.7 4.2 5v12.2c3.6-.3 5.8.2 7.8 1.6 2-1.4 4.2-1.9 7.8-1.6V5c-3.8-.3-6.1.2-7.8 1.5zM12 6.5v12.3"/></svg>',
+    tap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-.5a5 5 0 0 1-4.2-2.3L4.5 14.5a1.4 1.4 0 0 1 2.2-1.7L9 15"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+    sunrise: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18.5h18M7 18.5a5 5 0 0 1 10 0M12 7v3.5M4.8 11.3l1.6 1.6M19.2 11.3l-1.6 1.6M9 6.5l3-3 3 3"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg>',
+    sunset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18.5h18M7 18.5a5 5 0 0 1 10 0M12 4v4M4.8 11.3l1.6 1.6M19.2 11.3l-1.6 1.6M9 5.5l3 3 3-3"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5 8.7 8.7 0 1 0 20.5 14.6z"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l2.6 6.1 6.6.5-5 4.3 1.5 6.5L12 16.6 6.3 19.9l1.5-6.5-5-4.3 6.6-.5z"/></svg>',
+  };
+  const ICON_FOR = { sunrise: IC.sunrise, sun: IC.sun, sunset: IC.sunset, moon: IC.moon, star: IC.star };
+
+  /* ------------------------------------------------------------ dates */
+  const addDays = (d, n) => new Date(d.getTime() + n * 864e5);
+  const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const dayIndex = (d) => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+  function hijri(d) {
+    try {
+      const dd = new Date(d.getTime() + HIJRI_OFFSET_DAYS * 864e5);
+      const parts = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn", { day: "numeric", month: "numeric", year: "numeric" }).formatToParts(dd);
+      const g = (t) => Number(parts.find((p) => p.type === t).value);
+      return { d: g("day"), m: g("month"), y: g("year") };
+    } catch (e) { return null; }
+  }
+  function todaysTags(now) {
+    const tags = new Set();
+    if (now.getDay() === 5) tags.add("fri");
+    const h = hijri(now);
+    if (h) {
+      if (h.m === 9) { tags.add("ram"); if (h.d >= 20) tags.add("laylat"); }
+      if (h.m === 10 && h.d === 1) tags.add("eidf");
+      if (h.m === 12 && h.d === 10) tags.add("eida");
+      if (h.m === 12 && h.d === 9) tags.add("arafah");
+      if (h.m === 12 && h.d <= 10) tags.add("dhh");
+      if (h.m === 1 && h.d === 10) tags.add("ashura");
+    }
+    return tags;
+  }
+  function poolOf(list, tags) {
+    const sp = list.filter((x) => x.tags.some((t) => t !== "any" && tags.has(t)));
+    return sp.length ? sp : list.filter((x) => x.tags.includes("any"));
+  }
+  function todaysAyah(now) {
+    const pool = poolOf(DB_AYAH, todaysTags(now)).filter((x) => state.quran && state.quran[String(x.s)] && state.quran[String(x.s)][x.a - 1]);
+    if (!pool.length) return null;
+    const di = dayIndex(now);
+    return pool[(di * 3 + 1) % pool.length];
+  }
+  function todaysHadith(now) {
+    const pool = poolOf(DB_HADITH, todaysTags(now));
+    const di = dayIndex(now);
+    return pool[(di * 5 + Math.floor(di / pool.length)) % pool.length];
+  }
+
+  /* ------------------------------------------------------------ prayer times (only if location was already allowed) */
+  const TKEY = "quran.db_times";
+  let times = null;
+  const consent = () => { try { return !store.consentGiven || store.consentGiven(); } catch (e) { return true; } };
+  async function ensureTimes() {
+    const today = ymd(new Date());
+    let c = null;
+    try { c = JSON.parse(localStorage.getItem(TKEY) || "null"); } catch (e) {}
+    if (c && c.date === today && c.t) { times = c; return; }
+    let lat, lon;
+    if (c && c.lat != null) { lat = c.lat; lon = c.lon; }
+    else {
+      let granted = false;
+      try { granted = (await navigator.permissions.query({ name: "geolocation" })).state === "granted"; } catch (e) {}
+      if (!granted || !navigator.geolocation) return;
+      try {
+        const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { maximumAge: 6 * 3600e3, timeout: 8000 }));
+        lat = Math.round(pos.coords.latitude * 100) / 100; lon = Math.round(pos.coords.longitude * 100) / 100;
+      } catch (e) { return; }
+    }
+    try {
+      const n = new Date();
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const school = ["Asia/Karachi", "Asia/Kolkata", "Asia/Calcutta", "Asia/Dhaka", "Asia/Kabul"].includes(tz) ? 1 : 0;
+      const ds = String(n.getDate()).padStart(2, "0") + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + n.getFullYear();
+      const r = await fetch("https://api.aladhan.com/v1/timings/" + ds + "?latitude=" + lat + "&longitude=" + lon + "&school=" + school + "&timezonestring=" + encodeURIComponent(tz));
+      const j = await r.json();
+      const t = j.data.timings, pick = (k) => String(t[k]).slice(0, 5);
+      times = { date: today, lat, lon, t: { Fajr: pick("Fajr"), Sunrise: pick("Sunrise"), Dhuhr: pick("Dhuhr"), Asr: pick("Asr"), Maghrib: pick("Maghrib"), Isha: pick("Isha") } };
+      if (consent()) { try { localStorage.setItem(TKEY, JSON.stringify(times)); } catch (e) {} }
+    } catch (e) { /* offline: just keep the verse bar */ }
+  }
+  function T(name, base) {
+    const [h, m] = times.t[name].split(":").map(Number);
+    return new Date(base.getFullYear(), base.getMonth(), base.getDate(), h, m, 0);
+  }
+
+  /* ------------------------------------------------------------ which time window is running now */
+  const GREET = {
+    morning: "صَبَاحُ الْخَيْر", evening: "مَسَاءُ الْخَيْر", night: "لَيْلَةٌ مُبَارَكَة", friday: "جُمُعَةٌ مُبَارَكَة",
+    eid: "عِيدٌ مُبَارَك", arafah: "يَوْمُ عَرَفَة", ashura: "يَوْمُ عَاشُورَاء", ramadan: "رَمَضَانُ مُبَارَك",
+    iftar: "إِفْطَارٌ مُبَارَك", qadr: "لَيْلَةُ الْقَدْر",
+  };
+  function activeWindow(now) {
+    if (!times) return null;
+    let F, S, D, A, M, I;
+    try { F = T("Fajr", now); S = T("Sunrise", now); D = T("Dhuhr", now); A = T("Asr", now); M = T("Maghrib", now); I = T("Isha", now); } catch (e) { return null; }
+    const inR = (a, b) => now >= a && now < b;
+    const win = (o) => Object.assign({ start: null, end: null }, o);
+
+    // nights (Maghrib -> Fajr): Laylat al-Qadr candidates
+    let ns = null, ne = null, nh = null;
+    if (now >= M) { ns = M; ne = new Date(F.getTime() + 864e5); nh = hijri(addDays(now, 1)); }
+    else if (now < F) { ns = new Date(M.getTime() - 864e5); ne = F; nh = hijri(now); }
+    if (ns && nh && nh.m === 9 && [21, 23, 25, 27, 29].includes(nh.d))
+      return win({ id: "qadr" + nh.d, title: "Laylat al-Qadr", ar: GREET.qadr, chip: "NIGHT " + nh.d, icon: "star", start: ns, end: ne, recs: ["qadr", "dua_qadr", "qiyam", "baqara_end", "istighfar"] });
+
+    const h = hijri(now);
+    const day = now >= F && now < M;
+    if (day && h) {
+      if (((h.m === 10 && h.d === 1) || (h.m === 12 && h.d === 10)) && inR(S, D))
+        return win({ id: "eid" + h.m, title: h.m === 10 ? "Blessed Eid al-Fitr" : "Blessed Eid al-Adha", ar: GREET.eid, chip: "EID", icon: "star", start: S, end: D, recs: ["ala", "ghashiyah", "qaf", "takbir"] });
+      if (h.m === 12 && h.d === 9)
+        return win({ id: "arafah", title: "Day of Arafah", ar: GREET.arafah, chip: "ARAFAH", icon: "sun", start: F, end: M, recs: ["dua_arafah", "ikhlas", "istighfar", "salawat"] });
+      if (h.m === 1 && h.d === 10)
+        return win({ id: "ashura", title: "Day of Ashura", ar: GREET.ashura, chip: "ASHURA", icon: "sun", start: F, end: M, recs: ["istighfar", "ikhlas", "salawat"] });
+    }
+    if (now.getDay() === 5 && inR(F, D))
+      return win({ id: "friday", title: "Blessed Friday", ar: GREET.friday, chip: "JUMU'AH", icon: "sun", start: F, end: D, recs: ["kahf", "sajdah_fri", "jumuah", "salawat"] });
+    const ram = h && h.m === 9;
+    if (ram && inR(A, M))
+      return win({ id: "iftar", title: "Before Iftar", ar: GREET.iftar, chip: "RAMADAN", icon: "sunset", start: A, end: M, recs: ["dua_iftar", "istighfar", "kursi"] });
+    if (ram && inR(S, A))
+      return win({ id: "ramday", title: "Blessed Ramadan", ar: GREET.ramadan, chip: "RAMADAN", icon: "sun", start: S, end: A, recs: ["quran_intercede", "baqarah", "imran", "salawat"] });
+    if (inR(F, S))
+      return win({ id: "morning", title: "Blessed Morning", ar: GREET.morning, chip: "FAJR", icon: "sunrise", start: F, end: S, recs: ["ikhlas", "falaq", "nas", "kursi", "istighfar"] });
+    if (inR(A, M))
+      return win({ id: "evening", title: "Blessed Evening", ar: GREET.evening, chip: "ASR", icon: "sunset", start: A, end: M, recs: ["ikhlas", "falaq", "nas", "istighfar", "kursi"] });
+    const mid = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
+    if (inR(I, mid))
+      return ram
+        ? win({ id: "ramnight", title: "Ramadan Night", ar: GREET.night, chip: "ISHA", icon: "moon", start: I, end: mid, recs: ["qiyam", "baqara_end", "mulk", "dua_qadr"] })
+        : win({ id: "night", title: "Blessed Night", ar: GREET.night, chip: "ISHA", icon: "moon", start: I, end: mid, recs: ["mulk", "sajdah_sleep", "baqara_end", "ikhlas"] });
+    return null;
+  }
+
+  /* ------------------------------------------------------------ translations of ayahs (from the site's own translation service) */
+  const trCache = new Map();
+  async function ayahTranslation(s, a, lg) {
+    const k = s + ":" + lg;
+    if (!trCache.has(k)) trCache.set(k, Promise.resolve().then(() => api.getSurahTranslation(s, lg)).then((d) => (d && d.ayahs) || []).catch(() => []));
+    const arr = await trCache.get(k);
+    if (!arr.length) trCache.delete(k);
+    const it = arr.find((x) => Number(x.ayahNumber) === Number(a));
+    return it ? it.translationText || it.translation || it.text || "" : "";
+  }
+
+  /* ------------------------------------------------------------ UI state */
+  const ui = { mode: "ayah", open: false, rec: -1 };
+  let curWindow = null;
+  let timer = 0;
+
+  function morph(el, fn) {
+    const h0 = el.offsetHeight;
+    fn();
+    const h1 = el.offsetHeight;
+    if (reduced || h0 === h1) return;
+    el.style.height = h0 + "px"; el.style.overflow = "hidden";
+    void el.offsetHeight;
+    el.style.transition = "height .38s cubic-bezier(.3,.9,.3,1)";
+    el.style.height = h1 + "px";
+    let done = false;
+    const end = () => { if (done) return; done = true; el.style.transition = el.style.height = el.style.overflow = ""; };
+    el.addEventListener("transitionend", end, { once: true });
+    setTimeout(end, 480);
+  }
+
+  /* ---- verse / hadith bar ---- */
+  function verseInner(now) {
+    let ar, refShort, refFull, trHtml = "", dir = lang() === "ur" ? "rtl" : "ltr";
+    if (ui.mode === "hadith") {
+      const h = todaysHadith(now);
+      ar = h.ar; refFull = h.src; refShort = h.src.split("·")[0].trim();
+      trHtml = esc(h[lang()] || h.en);
+    } else {
+      const a = todaysAyah(now);
+      if (!a) return null;
+      const inf = surahInfo(a.s);
+      ar = state.quran[String(a.s)][a.a - 1].text;
+      refShort = (inf.englishMeaning || inf.englishName || inf.name || "Surah " + a.s) + " • " + a.s + ":" + a.a;
+      refFull = refShort;
+      trHtml = '<span class="db__wait">…</span>';
+    }
+    return `
+      <div class="db__body" data-db="text">
+        <p class="db__ar" dir="rtl" lang="ar">${esc(ar)}</p>
+        <div class="db__more"><div class="db__moreinner">
+          <div class="db__tr" dir="${dir}">${trHtml}</div>
+          ${ui.mode === "hadith" ? `<div class="db__src">${esc(refFull)}</div>` : ""}
+        </div></div>
+      </div>
+      <div class="db__rule"></div>
+      <div class="db__foot">
+        <div class="db__switch">
+          <button type="button" class="db__sw ${ui.mode === "hadith" ? "is-on" : ""}" data-db="hadith" aria-label="Show a hadith" aria-pressed="${ui.mode === "hadith"}">${IC.hadith}</button>
+          <button type="button" class="db__sw ${ui.mode === "ayah" ? "is-on" : ""}" data-db="ayah" aria-label="Show a verse of the Qur'an" aria-pressed="${ui.mode === "ayah"}">${IC.ayah}</button>
+        </div>
+        <span class="db__ref">${esc(refShort)}</span>
+        <button type="button" class="db__chev" data-db="toggle" aria-expanded="${ui.open}" aria-label="${ui.open ? "Close" : "Read in full"}">${IC.chev}</button>
+      </div>`;
+  }
+  function fillAyahTranslation(root) {
+    if (ui.mode !== "ayah") return;
+    const now = new Date(), a = todaysAyah(now);
+    if (!a) return;
+    const lg = lang();
+    ayahTranslation(a.s, a.a, lg).then((txt) => {
+      const el = root.querySelector(".db__tr");
+      if (!el || ui.mode !== "ayah") return;
+      const bar = root.querySelector(".db");
+      const set = () => { el.innerHTML = txt ? esc(txt) : '<span class="db__wait">Translation unavailable right now.</span>'; };
+      ui.open && bar ? morph(bar, set) : set();
+    });
+  }
+  function renderVerse(root, animate) {
+    const now = new Date();
+    const inner = verseInner(now);
+    if (inner == null) { root.innerHTML = ""; return; }
+    let bar = root.querySelector(".db");
+    const make = () => { if (!bar) { root.innerHTML = '<div class="db"><div class="db__bg" aria-hidden="true"></div><div class="db__content"></div></div>'; bar = root.querySelector(".db"); } };
+    make();
+    const content = bar.querySelector(".db__content");
+    // the soft fade only plays when the visitor switches Ayah <-> Hadith, never when the page itself (re)draws
+    const apply = () => { content.innerHTML = inner; bar.classList.toggle("is-open", ui.open); content.classList.remove("is-fresh"); if (animate) { void content.offsetWidth; content.classList.add("is-fresh"); } };
+    animate ? morph(bar, apply) : apply();
+    if (ui.mode === "ayah") fillAyahTranslation(root);
+  }
+
+  /* ---- recommended-recitation bar ---- */
+  function leftText(w, now) {
+    const m = Math.max(0, Math.round((w.end - now) / 60000));
+    if (m < 1) return "Ending soon";
+    const h = Math.floor(m / 60), mm = m % 60;
+    return (h ? h + "h " : "") + mm + "m left";
+  }
+  function ringHtml(w, now) {
+    const C = 2 * Math.PI * 27, frac = Math.min(1, Math.max(0, (now - w.start) / (w.end - w.start)));
+    return `<svg class="dt__ringsvg" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" class="dt__track"/><circle cx="32" cy="32" r="27" class="dt__prog" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C * (1 - frac)).toFixed(2)}" transform="rotate(-90 32 32)"/></svg>
+      <span class="dt__ico">${ICON_FOR[w.icon] || IC.sun}</span>`;
+  }
+  function recRow(key, i) {
+    const r = DB_REC[key];
+    let ar, title, verses;
+    if (r.custom) { ar = r.ar; title = r.title; verses = r.count; }
+    else { const inf = surahInfo(r.n); ar = inf.arabicName || ("سورة " + r.n); title = "Surah " + (inf.name || r.n); verses = inf.ayahCount || inf.numberOfAyahs || 0; }
+    const open = ui.rec === i;
+    return `
+      <div class="dt__row ${open ? "is-open" : ""}" data-i="${i}">
+        <button type="button" class="dt__rowhead" data-db="rec" data-i="${i}" aria-expanded="${open}">
+          <span class="dt__num">${i + 1}</span>
+          <span class="dt__names">
+            <span class="dt__ar2" dir="rtl" lang="ar">${esc(ar)}</span>
+            <span class="dt__en"><b>${esc(title)}</b><i>&nbsp;· </i>${esc(L(r.tag))}</span>
+          </span>
+          <span class="dt__rchev">${IC.chev}</span>
+        </button>
+        <div class="dt__chips">
+          ${verses ? `<span class="dt__chip2">${IC.list}${verses} ${verses === 1 ? "verse" : "verses"}</span>` : ""}
+          ${r.chip ? `<span class="dt__chip2 dt__chip2--gold">${IC.heart}${esc(r.chip)}</span>` : ""}
+        </div>
+        <div class="dt__virtue" data-db="vclose"><div class="dt__virtueinner">
+          <div class="dt__vh">${IC.spark}<span>VIRTUE &amp; BENEFIT</span></div>
+          <p class="dt__vp" dir="${lang() === "ur" ? "rtl" : "ltr"}">${esc(L(r.v))}</p>
+          <div class="dt__vsrc">${IC.book}<span>${esc(r.src)}</span></div>
+        </div></div>
+      </div>`;
+  }
+  function timeInner(w, now) {
+    return `
+      <div class="dt__head">
+        <div class="dt__ring">${ringHtml(w, now)}</div>
+        <div class="dt__mid"><span class="dt__chip">${esc(w.chip)}</span><h3 class="dt__title">${esc(w.title)}</h3></div>
+        <span class="dt__left">${IC.clock}<span class="dt__lefttxt">${esc(leftText(w, now))}</span></span>
+        <div class="dt__greet" dir="rtl" lang="ar">${esc(w.ar)}</div>
+      </div>
+      <div class="dt__panel">
+        <div class="dt__label"><span>${IC.book}RECOMMENDED RECITATION</span><b>${w.recs.length}</b></div>
+        ${w.recs.map(recRow).join("")}
+        <div class="dt__hint">${IC.tap}<span>Tap an item to reveal its virtue and source</span></div>
+      </div>`;
+  }
+  function renderTime(root, w, animate) {
+    const now = new Date();
+    let bar = root.querySelector(".dt");
+    if (!bar) { root.innerHTML = '<div class="dt"></div>'; bar = root.querySelector(".dt"); animate = false; }
+    const apply = () => { bar.innerHTML = timeInner(w, now); };
+    animate ? morph(bar, apply) : apply();
+  }
+
+  /* ---- decide which bar shows ---- */
+  function render(root, animate) {
+    const w = activeWindow(new Date());
+    if (w) {
+      if (!curWindow || curWindow.id !== w.id) ui.rec = -1;
+      curWindow = w;
+      if (!root.querySelector(".dt")) root.innerHTML = "";
+      renderTime(root, w, animate && !!root.querySelector(".dt"));
+    } else {
+      curWindow = null;
+      if (!root.querySelector(".db")) root.innerHTML = "";
+      renderVerse(root, animate && !!root.querySelector(".db"));
+    }
+  }
+  function tick() {
+    const root = document.getElementById("db-root");
+    if (!root) { clearInterval(timer); timer = 0; return; }
+    const w = activeWindow(new Date());
+    const had = curWindow ? curWindow.id : null, has = w ? w.id : null;
+    if (had !== has) { render(root, false); return; }
+    if (w) {
+      const now = new Date();
+      curWindow = w;
+      const r = root.querySelector(".dt__ring"); if (r) r.innerHTML = ringHtml(w, now);
+      const t = root.querySelector(".dt__lefttxt"); if (t) t.textContent = leftText(w, now);
+    }
+  }
+
+  /* ---- events ---- */
+  function onClick(e) {
+    const root = e.currentTarget;
+    const hit = e.target.closest("[data-db]");
+    if (!hit || !root.contains(hit)) return;
+    const k = hit.getAttribute("data-db");
+    if (k === "hadith" || k === "ayah") {
+      if (ui.mode !== k) { ui.mode = k; renderVerse(root, true); }
+    } else if (k === "toggle") {
+      const bar = root.querySelector(".db");
+      morph(bar, () => { ui.open = !ui.open; bar.classList.toggle("is-open", ui.open); const c = bar.querySelector(".db__chev"); if (c) { c.setAttribute("aria-expanded", ui.open); c.setAttribute("aria-label", ui.open ? "Close" : "Read in full"); } });
+    } else if (k === "text") {
+      if (ui.open) { const bar = root.querySelector(".db"); morph(bar, () => { ui.open = false; bar.classList.remove("is-open"); const c = bar.querySelector(".db__chev"); if (c) { c.setAttribute("aria-expanded", "false"); c.setAttribute("aria-label", "Read in full"); } }); }
+    } else if (k === "rec" || k === "vclose") {
+      const i = Number((hit.closest(".dt__row") || hit).getAttribute("data-i"));
+      const bar = root.querySelector(".dt");
+      morph(bar, () => {
+        ui.rec = k === "vclose" || ui.rec === i ? -1 : i;
+        bar.querySelectorAll(".dt__row").forEach((row) => {
+          const on = Number(row.getAttribute("data-i")) === ui.rec;
+          row.classList.toggle("is-open", on);
+          const hd = row.querySelector(".dt__rowhead"); if (hd) hd.setAttribute("aria-expanded", on);
+        });
+      });
+    }
+  }
+
+  /* ---- put the bar under the Browse / Bookmarks buttons on the Quran-with-Translation home page ---- */
+  function mount() {
+    const sub = document.querySelector("#view .hero__subtitle");
+    if (!sub || !/translated Qur/i.test(sub.textContent)) return;
+    const anchor = (sub.parentElement && sub.parentElement.querySelector(".hero__actions")) || sub;   // under the Browse / Bookmarks buttons
+    const nx = anchor.nextElementSibling;
+    if (nx && nx.id === "db-root") return;
+    const root = document.createElement("div");
+    root.id = "db-root";
+    root.addEventListener("click", onClick);
+    anchor.insertAdjacentElement("afterend", root);
+    try { render(root, false); } catch (e) { root.innerHTML = ""; }
+    // prayer times arrive a moment later: only redraw if that actually switches to the recitation banner
+    ensureTimes().then(() => { if (root.isConnected && activeWindow(new Date())) { try { render(root, false); } catch (e) {} } }).catch(() => {});
+    if (!timer) timer = setInterval(tick, 20000);
+  }
+  new MutationObserver(mount).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  mount();
+})();
+
+/* =====================================================================
+   AYAH NUMBER STYLE PICKER  (new)
+   - A "Number style" option inside the little menu that opens when an
+     ayah number is tapped: 2nd place in Normal Quran + Quran with
+     Translation, last place in Word-by-Word.
+   - Opens a glass wheel picker (25 styles, tick sound while it turns).
+   - "Select" applies the style to the ayah numbers of all three
+     sections and remembers it (localStorage "quran.ayahFrame").
+   Defaults: Normal / Translation = their own look ("Classic"),
+             Word-by-Word = style 7 (Hexagon).
+   Self-contained: every class / id starts with "afp" or "af-".
+   Paste this block directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function ayahFrames() {
+  if (window.__afWired) return;
+  window.__afWired = true;
+
+  const KEY = "quran.ayahFrame";
+  const ITEM = 64;                       // height of one wheel row (px)
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+  /* ------------------------------------------------------------------
+     the 24 frames (+ "Classic").  Frame only, the number is real text.
+  ------------------------------------------------------------------ */
+  const G = "#c9971c", R = "#b5452e", N = "#9a8f7c", TINT = "rgba(201,151,28,.12)", GR = "#2f6b57", GL = "#e6c46a";
+  const P = (a) => a.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+  const star = (n, ro, ri, rot) => P(Array.from({ length: n * 2 }, (_, i) => {
+    const r = i % 2 ? ri : ro, a = Math.PI * i / n + (rot || 0);
+    return [40 + r * Math.cos(a), 40 + r * Math.sin(a)];
+  }));
+  const dots = (n, r, rad, col, rot) => Array.from({ length: n }, (_, i) => {
+    const a = 2 * Math.PI * i / n + (rot || 0);
+    return `<circle cx="${(40 + r * Math.cos(a)).toFixed(1)}" cy="${(40 + r * Math.sin(a)).toFixed(1)}" r="${rad}" fill="${col}"/>`;
+  }).join("");
+  const petals = (n, r, pr) => Array.from({ length: n }, (_, i) => {
+    const a = 2 * Math.PI * i / n, x = (40 + r * Math.cos(a)).toFixed(1), y = (40 + r * Math.sin(a)).toFixed(1);
+    return `<ellipse cx="${x}" cy="${y}" rx="${pr}" ry="${(pr * 0.55).toFixed(1)}" transform="rotate(${(360 * i / n).toFixed(0)} ${x} ${y})" fill="${TINT}" stroke="${G}" stroke-width="1.5"/>`;
+  }).join("");
+  const wavy = (() => {
+    let d = "";
+    for (let k = 0; k <= 160; k++) {
+      const a = 2 * Math.PI * k / 160, r = 28 + 2.2 * Math.sin(16 * a);
+      d += (k ? "L" : "M") + (40 + r * Math.cos(a)).toFixed(1) + "," + (40 + r * Math.sin(a)).toFixed(1) + " ";
+    }
+    return d + "Z";
+  })();
+  const scallop = Array.from({ length: 10 }, (_, i) => {
+    const a = 2 * Math.PI * i / 10;
+    return `<circle cx="${(40 + 22 * Math.cos(a)).toFixed(1)}" cy="${(40 + 22 * Math.sin(a)).toFixed(1)}" r="9" fill="${TINT}" stroke="${G}" stroke-width="2"/>`;
+  }).join("");
+
+  const OPTS = [
+    { n: "Classic" },
+    { n: "Gold ring", s: `<g fill="none" stroke="${G}"><circle cx="40" cy="40" r="31.7" stroke-width="3.3"/><circle cx="40" cy="40" r="24" stroke-width="2" stroke-dasharray="3.3 4"/></g>${dots(8, 37, 3.6, R, 0.39)}` },
+    { n: "Plain circle", s: `<circle cx="40" cy="40" r="27" fill="none" stroke="${N}" stroke-width="2.2"/>` },
+    { n: "Double ring", s: `<circle cx="40" cy="40" r="29" fill="none" stroke="${G}" stroke-width="2.5"/><circle cx="40" cy="40" r="23" fill="none" stroke="${G}" stroke-width="1"/>` },
+    { n: "Eight-point star", s: `<polygon points="${star(8, 33, 26, 0.39)}" fill="${TINT}" stroke="${G}" stroke-width="2.5" stroke-linejoin="round"/><polygon points="${star(8, 33, 26, 0)}" fill="none" stroke="${G}" stroke-width="1.5" stroke-linejoin="round"/>` },
+    { n: "Scalloped", s: `${scallop}<circle cx="40" cy="40" r="22" fill="${TINT}"/>` },
+    { n: "Gold badge", c: "#fff", s: `<circle cx="40" cy="40" r="28" fill="${G}"/><circle cx="40" cy="40" r="23" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.2"/>` },
+    { n: "Hexagon", s: `<polygon points="${star(6, 31, 31, 0.52)}" fill="${TINT}" stroke="${G}" stroke-width="3" stroke-linejoin="round"/>` },
+    { n: "Brackets", s: `<g fill="none" stroke="${G}" stroke-width="3" stroke-linecap="round"><path d="M26 10Q6 40 26 70"/><path d="M54 10Q74 40 54 70"/></g><circle cx="26" cy="10" r="3" fill="${G}"/><circle cx="26" cy="70" r="3" fill="${G}"/><circle cx="54" cy="10" r="3" fill="${G}"/><circle cx="54" cy="70" r="3" fill="${G}"/>` },
+    { n: "Soft pill", s: `<rect x="10" y="20" width="60" height="40" rx="20" fill="${TINT}" stroke="${G}" stroke-width="2.5"/>` },
+    { n: "Diamond", s: `<polygon points="40,8 72,40 40,72 8,40" fill="${TINT}" stroke="${G}" stroke-width="2.5" stroke-linejoin="round"/>` },
+    { n: "Glass dot", s: `<circle cx="40" cy="40" r="28" fill="rgba(201,151,28,.2)"/>` },
+    { n: "Number only", c: G, s: "" },
+    { n: "Khatam star", s: `<polygon points="${star(8, 34, 24, 0.39)}" fill="none" stroke="${G}" stroke-width="2"/><rect x="16" y="16" width="48" height="48" fill="none" stroke="${G}" stroke-width="2"/><rect x="16" y="16" width="48" height="48" transform="rotate(45 40 40)" fill="${TINT}" stroke="${G}" stroke-width="2"/>` },
+    { n: "Petal rosette", s: `${petals(12, 25, 9)}<circle cx="40" cy="40" r="19" fill="${TINT}" stroke="${G}" stroke-width="1.5"/>` },
+    { n: "Green seal", c: "#fff", s: `<circle cx="40" cy="40" r="29" fill="${GR}"/><circle cx="40" cy="40" r="25" fill="none" stroke="${GL}" stroke-width="1.5"/><circle cx="40" cy="40" r="22" fill="none" stroke="${GL}" stroke-width=".8" stroke-dasharray="1.5 2"/>` },
+    { n: "Sunburst", s: `<polygon points="${star(16, 35, 28, 0)}" fill="${TINT}" stroke="${G}" stroke-width="2" stroke-linejoin="round"/><circle cx="40" cy="40" r="20" fill="none" stroke="${G}" stroke-width="1"/>` },
+    { n: "Dotted halo", s: `<circle cx="40" cy="40" r="26" fill="${TINT}" stroke="${G}" stroke-width="2"/>${dots(24, 33, 1.7, G)}` },
+    { n: "Mihrab arch", s: `<path d="M17 70V40Q17 10 40 8Q63 10 63 40V70Z" fill="${TINT}" stroke="${G}" stroke-width="2.5"/><path d="M23 65V40Q23 18 40 15Q57 18 57 40V65Z" fill="none" stroke="${G}" stroke-width="1"/>` },
+    { n: "Octagon star", s: `<polygon points="${star(8, 33, 33, 0.39)}" fill="${TINT}" stroke="${G}" stroke-width="2.5" stroke-linejoin="round"/><polygon points="${star(8, 25, 15, 0)}" fill="none" stroke="${G}" stroke-width="1" stroke-linejoin="round"/>` },
+    { n: "Teal glass", c: GR, s: `<circle cx="40" cy="40" r="28" fill="rgba(47,107,87,.14)" stroke="${GR}" stroke-width="2.5"/><circle cx="40" cy="40" r="22" fill="none" stroke="${GR}" stroke-width="1" opacity=".6"/>` },
+    { n: "Ribbon", c: "#fff", s: `<path d="M4 26H76L68 40L76 54H4L12 40Z" fill="${G}"/>` },
+    { n: "Orbit dots", s: `<circle cx="40" cy="40" r="30" fill="none" stroke="${G}" stroke-width="1"/><circle cx="40" cy="40" r="25" fill="${TINT}" stroke="${G}" stroke-width="2.5"/>${dots(8, 30, 3, R, 0.39)}` },
+    { n: "Night badge", c: "#f1dc9a", s: `<circle cx="40" cy="40" r="28" fill="#1e1c18"/><circle cx="40" cy="40" r="24" fill="none" stroke="#d9b45a" stroke-width="1.5"/><polygon points="${star(8, 27, 24, 0.39)}" fill="none" stroke="#d9b45a" stroke-width=".8"/>` },
+    { n: "Wavy edge", s: `<path d="${wavy}" fill="${TINT}" stroke="${G}" stroke-width="2.2"/><circle cx="40" cy="40" r="21" fill="none" stroke="${G}" stroke-width="1"/>` },
+  ];
+  const DEF_PLAIN = 0, DEF_WBW = 7;
+
+  const uri = (s) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'>${s}</svg>`).replace(/'/g, "%27");
+
+  /* ------------------------------------------------------------------
+     CSS for the 3 sections (generated once)
+  ------------------------------------------------------------------ */
+  (function injectRules() {
+    const sel = (suffix) => OPTS.slice(1).map((_, i) => `html[data-af-n="${i + 1}"] ${suffix}`).join(",");
+    let css = `${sel("#ayah-list .ayah__number")},${sel("#translation-content .translation-row .ayah-badge")}{
+      width:42px !important; height:42px !important; border:0 !important; border-radius:0 !important;
+      background-color:transparent !important; background-size:contain !important;
+      background-position:center !important; background-repeat:no-repeat !important;
+      font-size:.8rem !important; color:var(--ink) !important; padding:0 !important; flex-shrink:0;
+    }`;
+    OPTS.forEach((o, i) => {
+      if (!i) return;
+      const u = `url("${uri(o.s)}")`;
+      css += `html[data-af-w="${i}"] .qm-marker{background-image:${u};${o.c ? `color:${o.c};` : ""}}`;
+      css += `html[data-af-n="${i}"] #ayah-list .ayah__number,html[data-af-n="${i}"] #translation-content .translation-row .ayah-badge{background-image:${u} !important;${o.c ? `color:${o.c} !important;` : ""}}`;
+    });
+    const st = document.createElement("style");
+    st.id = "af-rules";
+    st.textContent = css;
+    document.head.appendChild(st);
+  })();
+
+  function saved() { const v = lsGet(KEY); const n = v === null ? NaN : Number(v); return Number.isInteger(n) && n >= 0 && n < OPTS.length ? n : null; }
+  function apply() {
+    const v = saved(), root = document.documentElement;
+    root.setAttribute("data-af-n", String(v === null ? DEF_PLAIN : v));
+    root.setAttribute("data-af-w", String(v === null ? DEF_WBW : v));
+  }
+  apply();
+
+  /* ------------------------------------------------------------------
+     tick sound (short, like the iOS clock picker)
+  ------------------------------------------------------------------ */
+  let ac = null;
+  function audio() {
+    try {
+      if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (C) ac = new C(); }
+      if (ac && ac.state === "suspended") ac.resume();
+    } catch (e) {}
+    return ac;
+  }
+  function tick() {
+    const a = audio(); if (!a) return;
+    try {
+      const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(2600, t);
+      o.frequency.exponentialRampToValueAtTime(1000, t + 0.03);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.25, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+      o.connect(g); g.connect(a.destination);
+      o.start(t); o.stop(t + 0.06);
+    } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate(5); } catch (e) {}
+  }
+
+  /* ------------------------------------------------------------------
+     the picker
+  ------------------------------------------------------------------ */
+  const ARDIG = "٠١٢٣٤٥٦٧٨٩";
+  const arDigits = (n) => String(n).replace(/\d/g, (d) => ARDIG[d]);
+  let open = null;
+
+  function closePicker() {
+    if (!open) return;
+    const o = open; open = null;
+    o.el.classList.add("is-out");
+    document.documentElement.classList.remove("afp-lock");
+    document.removeEventListener("keydown", o.onKey, true);
+    window.removeEventListener("hashchange", o.onHash);
+    setTimeout(() => o.el.remove(), 190);
+  }
+
+  function openPicker(fromWbw, ayah) {
+    closePicker();
+    audio();                                           // unlock the sound inside the tap
+    const app = document.getElementById("app") || document.body;
+    const cur = saved() === null ? (fromWbw ? DEF_WBW : DEF_PLAIN) : saved();
+    const label = fromWbw ? arDigits(ayah) : String(ayah);
+
+    const NO = OPTS.length, COPIES = 7, MID = 3;          // endless loop: 7 copies, always parked in the middle one
+    const one = OPTS.map((o, i) => {
+      const style = i ? `background-image:url('${uri(o.s)}');${o.c ? `color:${o.c};` : ""}` : "";
+      return `<div class="afp__item" data-i="@@"><span class="afp__badge${i ? "" : " is-classic"}" style="${style}">${label}</span></div>`;
+    });
+    let items = "";
+    for (let c = 0; c < COPIES; c++) one.forEach((h, i) => { items += h.replace("@@", String(c * NO + i)); });
+
+    const el = document.createElement("div");
+    el.id = "afp";
+    el.className = "afp";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", "Ayah number style");
+    el.innerHTML = `
+      <div class="afp__scrim"></div>
+      <div class="afp__card">
+        <div class="afp__head">
+          <span class="afp__title">Ayah Number Style</span>
+          <button type="button" class="afp__select">Select</button>
+        </div>
+        <div class="afp__body">
+          <span></span>
+          <div class="afp__wheelwrap">
+            <div class="afp__lines"></div>
+            <div class="afp__wheel" tabindex="0" role="listbox" aria-label="Styles">
+              <div class="afp__pad"></div>${items}<div class="afp__pad"></div>
+            </div>
+          </div>
+          <span class="afp__label" aria-live="polite"></span>
+        </div>
+      </div>`;
+    app.appendChild(el);
+    document.documentElement.classList.add("afp-lock");
+
+    const wheel = el.querySelector(".afp__wheel");
+    const nodes = [...wheel.querySelectorAll(".afp__item")];
+    const lab = el.querySelector(".afp__label");
+    let idx = cur, abs = MID * NO + cur, raf = 0, ready = false, idle = 0;
+
+    const paint = () => {
+      raf = 0;
+      const pos = wheel.scrollTop / ITEM;
+      const lo = Math.max(0, Math.floor(pos) - 3), hi = Math.min(nodes.length - 1, Math.ceil(pos) + 3);
+      for (let i = lo; i <= hi; i++) {
+        const n = nodes[i], k = Math.min(Math.abs(i - pos), 2);
+        n.style.transform = `scale(${(1 - 0.24 * Math.min(k, 1.4)).toFixed(3)})`;
+        n.style.opacity = (1 - 0.42 * k).toFixed(3);
+      }
+      const na = Math.max(0, Math.min(nodes.length - 1, Math.round(pos)));
+      if (na !== abs) { abs = na; if (ready) tick(); }
+      idx = abs % NO;
+      lab.textContent = OPTS[idx].n + (idx === (fromWbw ? DEF_WBW : DEF_PLAIN) && saved() === null ? " · default" : "");
+    };
+    // when scrolling stops outside the middle copy, jump back into it (looks identical)
+    const recentre = () => {
+      const a = Math.round(wheel.scrollTop / ITEM);
+      if (a < 2 * NO || a >= 5 * NO) { wheel.style.scrollSnapType = "none"; wheel.scrollTop = (MID * NO + (a % NO)) * ITEM; requestAnimationFrame(() => { wheel.style.scrollSnapType = ""; }); }
+    };
+    wheel.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(paint); clearTimeout(idle); idle = setTimeout(recentre, 140); }, { passive: true });
+    wheel.scrollTop = abs * ITEM;
+    paint();
+    setTimeout(() => { ready = true; }, 120);
+
+    nodes.forEach((n) => n.addEventListener("click", () => wheel.scrollTo({ top: Number(n.dataset.i) * ITEM, behavior: "smooth" })));
+
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); closePicker(); }
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const t = Math.max(0, Math.min(nodes.length - 1, abs + (e.key === "ArrowDown" ? 1 : -1)));
+        wheel.scrollTo({ top: t * ITEM, behavior: "smooth" });
+      } else if (e.key === "Enter") { e.preventDefault(); choose(); }
+    };
+    const onHash = () => closePicker();
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("hashchange", onHash);
+
+    function choose() { lsSet(KEY, String(idx)); apply(); closePicker(); }
+    el.querySelector(".afp__select").addEventListener("click", choose);
+    el.querySelector(".afp__scrim").addEventListener("click", closePicker);
+    // keep the page behind from moving (iOS): only the wheel may scroll
+    el.addEventListener("touchmove", (e) => { if (!e.target.closest(".afp__wheel")) e.preventDefault(); }, { passive: false });
+
+    open = { el, onKey, onHash };
+    wheel.focus({ preventScroll: true });
+  }
+
+  /* ------------------------------------------------------------------
+     the new option inside the ayah-number menus
+  ------------------------------------------------------------------ */
+  const ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><polygon points="12,2.5 20.2,7.25 20.2,16.75 12,21.5 3.8,16.75 3.8,7.25"/><circle cx="12" cy="12" r="2.6"/></svg>`;
+
+  function addOption(pop) {
+    if (pop.querySelector("[data-af-open]")) return;
+    const wbw = pop.id === "qm-popover";
+    const m = /(\d+)/.exec((pop.querySelector(".qm-popover__title") || {}).textContent || "");
+    const ayah = m ? m[1] : "1";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "qm-popover__btn";
+    btn.setAttribute("role", "menuitem");
+    btn.setAttribute("data-af-open", "");
+    btn.innerHTML = `${ICON}<span>Number style</span>`;
+    if (wbw) pop.appendChild(btn);                              // last place
+    else {                                                      // second place
+      const first = pop.querySelector(".qm-popover__btn");
+      if (first) first.after(btn); else pop.appendChild(btn);
+    }
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (wbw) { try { qmClosePopover(); } catch (err) { pop.remove(); } }
+      else { try { rlClosePopover(); } catch (err) { pop.remove(); } }
+      openPicker(wbw, ayah);
+    });
+    // the menu grew by one row: keep it on screen
+    const r = pop.getBoundingClientRect();
+    if (r.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - (r.bottom - (window.innerHeight - 8)))}px`;
+  }
+
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) {
+      if (n instanceof HTMLElement && (n.id === "rl-popover" || n.id === "qm-popover")) addOption(n);
+    }
+  }).observe(document.getElementById("app") || document.body, { childList: true });
+})();
+
+/* =====================================================================
+   SIGN-IN POPUP WHILE THE SAVED LOGIN IS STILL BEING CHECKED  (new)
+   When the site has just opened and the person taps the account button
+   before the website has finished checking their saved login, the Sign in
+   popup opens. This block then:
+     - shows the same loading circle (top-left of the popup) until the check ends
+     - if the person turns out to be signed in: closes the popup and opens
+       their Account page (what the button would have done)
+     - if not signed in: just removes the circle, the popup stays as it is
+   Nothing else is changed. Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function authWait() {
+  if (window.__authWaitWired) return;
+  window.__authWaitWired = true;
+
+  const spinHtml = () => (window.iosSpinHtml ? window.iosSpinHtml() : "");
+
+  function watch(overlay) {
+    if (overlay.__aw || state.authChecked) return;
+    overlay.__aw = true;
+    const modal = overlay.querySelector(".modal");
+    if (!modal) return;
+    let el = modal.querySelector(".auth-spin");
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "auth-spin aw-spin";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-label", "Checking your account");
+      el.innerHTML = spinHtml();
+      modal.appendChild(el);
+    }
+    const timer = setInterval(() => {
+      if (!overlay.isConnected) { clearInterval(timer); return; }   // popup was closed
+      if (!state.authChecked) return;
+      clearInterval(timer);
+      if (el.classList.contains("aw-spin")) el.remove();
+      if (state.user) {
+        overlay.remove();
+        try { navigate("/account"); } catch (e) { location.hash = "#/account"; }
+      }
+    }, 120);
+  }
+
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) {
+      if (n instanceof HTMLElement && n.classList.contains("modal-overlay") && n.querySelector("#login-form")) watch(n);
+    }
+  }).observe(document.body, { childList: true });
+})();
+
+/* =====================================================================
+   ARABIC TEXT SIZE PREVIEW  (new)
+   Shows a small dashed box with the Bismillah above the "Arabic text size"
+   row in Settings > Appearance. The text gets bigger / smaller together
+   with the Small / Medium / Large choice (works in both themes and with
+   the Arabic font you picked). Nothing else in Settings is changed.
+   Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function arabicPreview() {
+  if (window.__apvWired) return;
+  window.__apvWired = true;
+
+  const fallback = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
+  const text = () => { try { return QM_BISMILLAH || fallback; } catch (e) { return fallback; } };
+  const size = () => { try { return store.getTextSize() || "md"; } catch (e) { return "md"; } };
+
+  function enhance() {
+    const seg = document.getElementById("size-segmented");
+    if (!seg) return;
+    const row = seg.closest(".settings-row");
+    if (!row || !row.parentNode) return;
+    const prev = row.previousElementSibling;
+    if (prev && prev.classList.contains("ap-preview")) return;
+    const box = document.createElement("div");
+    box.className = "ap-preview";
+    box.dir = "rtl";
+    box.lang = "ar";
+    box.dataset.size = size();
+    box.textContent = text();
+    row.parentNode.insertBefore(box, row);
+  }
+
+  // instant change while the choice is being made (the page then redraws with the same size)
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("#size-segmented button");
+    if (!b) return;
+    const box = document.querySelector(".ap-preview");
+    if (box && b.dataset.v) box.dataset.size = b.dataset.v;
+  }, true);
+
+  new MutationObserver(enhance).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  enhance();
+})();
+
+/* =====================================================================
+   ASCENDING / DESCENDING BUTTON  (new)
+   A round sort button to the left of the Surah / Parah switch button on
+   the Normal Quran home and the Quran with Translation page. It reverses
+   the surah / parah list (114 -> 1, 30 -> 1) and back. The choice is
+   remembered (localStorage "quran.sortDesc") and also applies after
+   searching or switching Surah <-> Parah. The icon always shows what the
+   next tap will do. No existing render code is changed.
+   Paste directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function sortToggle() {
+  if (window.__stWired) return;
+  window.__stWired = true;
+
+  const KEY = "quran.sortDesc";
+  const root = document.documentElement;
+  const get = () => { try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; } };
+  const put = (v) => { try { localStorage.setItem(KEY, v ? "1" : "0"); } catch (e) {} };
+
+  const ICON = `
+    <svg class="st-ico st-to-desc" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10M3 12h7M3 18h4"/><path d="M17.5 5v14M14 15.5l3.5 3.5 3.5-3.5"/></svg>
+    <svg class="st-ico st-to-asc" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4M3 12h7M3 18h10"/><path d="M17.5 19V5M14 8.5 17.5 5 21 8.5"/></svg>`;
+
+  function label() {
+    const t = get() ? "Sort ascending" : "Sort descending";
+    document.querySelectorAll(".st-btn").forEach((b) => { b.setAttribute("aria-label", t); b.title = t; });
+  }
+  function sync() { root.toggleAttribute("data-st-desc", get()); label(); }
+
+  function makeBtn() {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "st-btn";
+    b.innerHTML = ICON;
+    return b;
+  }
+
+  const isCards = (kids) => kids.length > 0 && kids.every((k) => k.classList && k.classList.contains("surah-card"));
+  function flip(grid) {
+    const kids = [...grid.children];
+    if (!isCards(kids)) return;
+    kids.forEach((k) => { k.dataset.stDone = "1"; });
+    grid.append(...kids.reverse());
+  }
+  // a freshly drawn list (first draw, search, Surah <-> Parah) follows the saved order
+  function fix(grid) {
+    const kids = [...grid.children];
+    if (!isCards(kids) || kids.every((k) => k.dataset.stDone)) return;
+    kids.forEach((k) => { k.dataset.stDone = "1"; });
+    if (get()) grid.append(...kids.reverse());
+  }
+
+  function scan() {
+    document.querySelectorAll(".qm-toggle-row:not([data-st])").forEach((row) => {
+      const t = row.querySelector("#browse-mode-toggle");
+      if (!t) return;
+      row.dataset.st = "1";
+      row.insertBefore(makeBtn(), t);
+      label();
+    });
+    const sec = document.getElementById("btn-toggle-mode-secondary");
+    if (sec && !sec.dataset.st && sec.parentNode) {
+      sec.dataset.st = "1";
+      const row = document.createElement("div");
+      row.className = "st-row";
+      sec.parentNode.insertBefore(row, sec);
+      row.appendChild(makeBtn());
+      row.appendChild(sec);                 // same button, only moved, so its click still works
+      label();
+    }
+    ["surah-grid", "trans-grid"].forEach((id) => { const g = document.getElementById(id); if (g) fix(g); });
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".st-btn");
+    if (!b) return;
+    put(!get());
+    sync();
+    ["surah-grid", "trans-grid"].forEach((id) => { const g = document.getElementById(id); if (g) flip(g); });
+  });
+
+  sync();
+  new MutationObserver(scan).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  scan();
+})();
+
+/* =====================================================================
+   DOWNLOAD QURAN FOR OFFLINE USE  (new)
+   A bar under the "Audio" card in Settings. "Download Quran" saves the
+   website itself (pages, styles, scripts) and the Arabic Quran data
+   (quran.json, surahs.json, paras.json, rukus.json, audio.json ...) on
+   this device (Cache Storage), so the Arabic Quran opens without internet.
+   Translations / tafsir / audio still need internet (they come from APIs).
+   States: Download -> Downloading (cancel with X, % + MB) -> Downloaded
+   (with Delete). Works in light + dark theme.
+   Needs https (or localhost). Paste directly above the BOOT comment.
+   ===================================================================== */
+(function offlineQuran() {
+  if (window.__odWired) return;
+  window.__odWired = true;
+
+  const CACHE = "quran-offline-v1";
+  const FLAG = "quran.offlineSaved";
+  const EMBLEM = `<img class="od__emb" style="filter:none" alt="" src="data:image/webp;base64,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">`;
+
+  const REQUIRED = ["./", "css/styles.css", "js/app.js", "js/api.js", "js/storage.js", "js/player.js", "js/i18n.js",
+    "js/data/surahs.json", "js/data/quran.json", "js/data/paras.json", "js/data/audio.json"];
+  const OPTIONAL = ["manifest.json", "favicon.ico", "icons/favicon-192x192.png", "icons/favicon-512x512.png", "icons/apple-touch-icon.png", "js/data/rukus.json", "js/data/reciters.json",
+    "js/data/lang/en.json", "js/data/lang/ur.json", "js/data/lang/tr.json"];
+
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const lsDel = (k) => { try { localStorage.removeItem(k); } catch (e) {} };
+  const say = (m, kind) => { try { if (typeof toast === "function") toast(m, kind || "info"); } catch (e) {} };
+  const mb = (n) => (n / 1048576).toFixed(1);
+
+  const ICON = {
+    dl: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v10.5"/><path d="M7.2 9.8 12 14.6l4.8-4.8"/><path d="M5 19.5h14" stroke-width="2.8"/></svg>`,
+    x: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
+    ok: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.2 4.2L18.5 8"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9.5 7V4.8h5V7M7 7l.8 12.2h8.4L17 7"/></svg>`,
+  };
+
+  /* state: "idle" | "busy" | "done" */
+  const S = { mode: lsGet(FLAG) ? "done" : "idle", loaded: 0, total: null, prep: true, ctrl: null };
+  const supported = () => typeof window.caches !== "undefined" && window.isSecureContext !== false;
+
+  /* ------------------------------------------------------------------
+     the download
+  ------------------------------------------------------------------ */
+  const abs = (p) => new URL(p, new URL("./", location.href)).href;
+
+  async function head(url, signal) {
+    try {
+      const r = await fetch(url, { method: "HEAD", cache: "no-store", signal });
+      if (!r.ok) return { ok: false };
+      const len = Number(r.headers.get("content-length"));
+      const enc = r.headers.get("content-encoding");
+      return { ok: true, size: len > 0 && !enc ? len : null };
+    } catch (e) { if (e && e.name === "AbortError") throw e; return { ok: false }; }
+  }
+
+  async function grab(url, signal, onBytes) {
+    const r = await fetch(url, { cache: "no-store", signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const parts = [];
+    if (r.body && r.body.getReader) {
+      const rd = r.body.getReader();
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); onBytes(value.length); }
+    } else { const b = await r.arrayBuffer(); parts.push(new Uint8Array(b)); onBytes(b.byteLength); }
+    return new Response(new Blob(parts), { status: 200, headers: { "content-type": r.headers.get("content-type") || "application/octet-stream" } });
+  }
+
+  // fonts: fetched through the service worker so they are kept for offline (best effort, not counted)
+  async function warmFonts(signal) {
+    try {
+      const links = [...document.querySelectorAll('link[rel="stylesheet"][href*="fonts.googleapis.com"]')].map((l) => l.href);
+      for (const href of links) {
+        const css = await (await fetch(href, { signal })).text();
+        const blocks = css.split("/*").slice(1);
+        for (const b of blocks) {
+          const tag = (b.split("*/")[0] || "").trim();
+          if (tag !== "latin" && tag !== "arabic") continue;
+          const m = /url\((https:\/\/fonts\.gstatic\.com[^)]+)\)/.exec(b);
+          if (m) { try { await (await fetch(m[1], { signal })).arrayBuffer(); } catch (e) { if (e && e.name === "AbortError") throw e; } }
+        }
+      }
+    } catch (e) { if (e && e.name === "AbortError") throw e; }
+  }
+
+  async function start() {
+    if (S.mode === "busy") return;
+    if (!supported()) { say("Offline saving needs a secure (https) connection.", "error"); return; }
+    S.mode = "busy"; S.loaded = 0; S.total = null; S.prep = true;
+    S.ctrl = new AbortController();
+    const { signal } = S.ctrl;
+    paint();
+    try {
+      // 1) sizes (so we can show % and MB)
+      const all = REQUIRED.concat(OPTIONAL);
+      const heads = await Promise.all(all.map((p) => head(abs(p), signal)));
+      const files = [];
+      let total = 0, known = true;
+      heads.forEach((h, i) => {
+        const req = i < REQUIRED.length;
+        if (!h.ok && req) throw new Error("missing " + all[i]);
+        if (!h.ok) return;
+        files.push(all[i]);
+        if (h.size == null) known = false; else total += h.size;
+      });
+      S.total = known ? total : null; S.prep = false; paint();
+
+      // 2) fetch + store
+      await caches.delete(CACHE);
+      const cache = await caches.open(CACHE);
+      for (const p of files) {
+        const url = abs(p);
+        const res = await grab(url, signal, (n) => { S.loaded += n; tickPaint(); });
+        await cache.put(url, res.clone());
+        if (p === "./") await cache.put(abs("index.html"), res.clone());
+      }
+      await warmFonts(signal);
+      S.loaded = S.total || S.loaded; tickPaint(true);
+      lsSet(FLAG, String(Date.now()));
+      S.mode = "done";
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+      paint();
+    } catch (e) {
+      try { await caches.delete(CACHE); } catch (x) {}
+      S.mode = "idle"; S.ctrl = null; paint();
+      if (!(e && e.name === "AbortError")) say("Download failed. Please check your connection and try again.", "error");
+    }
+  }
+
+  function cancel() { if (S.ctrl) S.ctrl.abort(); }
+
+  async function remove() {
+    try { await caches.delete(CACHE); } catch (e) {}
+    lsDel(FLAG);
+    S.mode = "idle"; paint();
+  }
+
+  /* ------------------------------------------------------------------
+     the bar
+  ------------------------------------------------------------------ */
+  function html() {
+    let side = "", under = "";
+    if (S.mode === "idle") {
+      side = `<button type="button" class="od__round" data-od="start" aria-label="Download Quran">${ICON.dl}</button><span class="od__cap">Download Quran</span>`;
+    } else if (S.mode === "busy") {
+      side = `<button type="button" class="od__round od__round--x" data-od="cancel" aria-label="Cancel download">${ICON.x}</button><span class="od__cap" id="od-cap"></span>`;
+      under = `<div class="od__bar" id="od-bar"><i id="od-fill"></i></div><div class="od__meta" id="od-meta"></div>`;
+    } else {
+      side = `<span class="od__ok">${ICON.ok}</span><span class="od__cap od__cap--ok">Quran Downloaded</span><button type="button" class="od__del" data-od="delete">${ICON.trash}<span>Delete</span></button>`;
+    }
+    return `
+      <div class="od__row">
+        <div class="od__thumb">${EMBLEM}<span class="od__pill">QURAN</span></div>
+        <div class="od__text">
+          <div class="od__title">Quran</div>
+          <div class="od__sub">Download the Quran for offline reading.</div>
+        </div>
+        <div class="od__side">${side}</div>
+      </div>${under}`;
+  }
+
+  let raf = 0;
+  function tickPaint(now) {
+    if (now) { cancelAnimationFrame(raf); raf = 0; return fill(); }
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; fill(); });
+  }
+  function fill() {
+    const cap = document.getElementById("od-cap"), meta = document.getElementById("od-meta"),
+      bar = document.getElementById("od-bar"), f = document.getElementById("od-fill");
+    if (!cap || !meta || !bar || !f) return;
+    if (S.prep) {
+      cap.innerHTML = `Downloading<span class="od__spin"></span>`;
+      meta.textContent = "0 MB downloaded";
+      bar.classList.add("is-indet"); f.style.width = "";
+    } else if (S.total) {
+      const pct = Math.min(99, Math.floor((S.loaded / S.total) * 100));
+      cap.textContent = pct + "%";
+      meta.textContent = `${pct}% \u2022 ${mb(S.loaded)} MB / ${mb(S.total)} MB`;
+      bar.classList.remove("is-indet"); f.style.width = Math.max(1, (S.loaded / S.total) * 100) + "%";
+    } else {
+      cap.innerHTML = `Downloading<span class="od__spin"></span>`;
+      meta.textContent = `${mb(S.loaded)} MB downloaded`;
+      bar.classList.add("is-indet"); f.style.width = "";
+    }
+  }
+
+  function paint() {
+    const card = document.getElementById("od-card");
+    if (!card) return;
+    card.className = "od od--" + S.mode;
+    card.innerHTML = html();
+    if (S.mode === "busy") fill();
+  }
+
+  function mount() {
+    const sw = document.getElementById("autoplay-switch");
+    if (!sw) return;
+    const audioCard = sw.closest(".settings-card");
+    if (!audioCard || !audioCard.parentNode) return;
+    const nx = audioCard.nextElementSibling;
+    if (nx && nx.classList.contains("od-wrap")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "od-wrap";
+    wrap.innerHTML = `<div id="od-card" class="od od--${S.mode}"></div>`;
+    audioCard.after(wrap);
+    paint();
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-od]");
+    if (!b) return;
+    const a = b.dataset.od;
+    if (a === "start") start();
+    else if (a === "cancel") cancel();
+    else if (a === "delete") remove();
+  });
+
+  // if the saved copy was wiped by the browser, show "Download" again
+  if (S.mode === "done") {
+    if (!supported()) { /* keep the flag; nothing to check */ }
+    else caches.has(CACHE).then((has) => { if (!has && S.mode === "done") { lsDel(FLAG); S.mode = "idle"; paint(); } }).catch(() => {});
+  }
+
+  new MutationObserver(mount).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  mount();
 })();
 
 
