@@ -5,7 +5,9 @@ let currentLang = 'en';
 let translations = {};
 
 export async function initI18n() {
-  currentLang = store.getLanguage() || 'en';
+  const saved = store.getLanguage() || 'en';
+  // Only these have a site-text file; other languages (verses only) keep the English site text
+  currentLang = ['en', 'ur', 'tr'].includes(saved) ? saved : 'en';
   await loadLanguage(currentLang);
 }
 
@@ -15,7 +17,7 @@ export async function loadLanguage(langCode) {
     if (!res.ok) throw new Error(`Could not load language ${langCode}`);
     translations = await res.json();
     currentLang = langCode;
-    store.setLanguage(langCode);
+
     document.documentElement.lang = langCode;
     document.documentElement.dir = (langCode === 'ur' || langCode === 'ar') ? 'rtl' : 'ltr';
   } catch (err) {

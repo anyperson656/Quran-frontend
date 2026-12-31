@@ -401,6 +401,9 @@ function renderShell() {
     toggleBtn.innerHTML = next === "dark" ? ICONS.sun : ICONS.moon;
   }
 
+  // Settings page: redraw it so the Light/Dark slider follows this button
+  if (document.getElementById("theme-segmented")) renderView();
+
   // Instantly preserve exact scroll position (prevents fallback jumps to old bookmarks/read Ayahs)
   window.scrollTo({
     top: currentScroll,
@@ -2207,14 +2210,6 @@ function renderSettings() {
     </div>
   `;
 
-
-const langSelect = document.getElementById("language-select");
-if (langSelect) {
-  langSelect.addEventListener("change", (e) => {
-    store.setLanguage(e.target.value);
-    window.location.reload();
-  });
-}
   
   document.querySelectorAll("#theme-segmented button").forEach((b) =>
     b.addEventListener("click", () => {
@@ -2363,7 +2358,7 @@ function playAyahAudio(surahNumber, ayahNumber, buttonEl = null) {
 // Unconditionally force-update api.getParaTranslation for Parah mode
 if (typeof api !== "undefined") {
   api.getParaTranslation = async (juzNumber, lang) => {
-    const edition = ({ en: "en.sahih", ur: "ur.jalandhry", tr: "tr.diyanet" })[lang] || "en.sahih";
+    const edition = api.translationEdition(lang);
     
     // Fetch Arabic Uthmani text and requested translation in parallel
     const [arabicRes, transRes] = await Promise.all([
@@ -2479,7 +2474,7 @@ async function toggleTafsir(row, open) {
   const msg = TAFSIR_MESSAGES[lang] || TAFSIR_MESSAGES.en;
   const token = String(Date.now() + Math.random());
   panel.dataset.token = token;
-  panel.setAttribute("dir", lang === "ur" ? "rtl" : "ltr");
+  panel.setAttribute("dir", isRtlLang(lang) ? "rtl" : "ltr");
   panel.setAttribute("lang", lang);
 
   body.innerHTML = `<div class="tafsir-panel__status">${msg.loading}</div>`;
@@ -2521,22 +2516,7 @@ async function renderTranslationReader(mode = "surah", id = 1) {
       <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
         <button class="btn btn--ghost" id="btn-back-trans" style="display: flex; align-items: center; white-space: nowrap; width: auto; height: 38px; font-size: 0.8rem; padding: 6px 10px;">← ${t("common.back", "All Surahs")}</button>
         
-       <!-- Glassy White Select Box with Exact Original Button Layout -->
-      <div class="glass-card" style="display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.85rem; border-radius: 20px; backdrop-filter: blur(8px); background: rgba(255, 255, 255, 0.25); border: 1px solid rgba(255, 255, 255, 0.4); box-shadow: 0 4px 12px rgba(0,0,0,0.05); position: relative;">
-        🌐
-        <select id="trans-lang-select" style="background: transparent; border: none; outline: none; color: inherit; font-family: inherit; font-weight: 500; font-size: 0.9rem; cursor: pointer;">
-          <option value="en" ${currentLang === "en" ? "selected" : ""}>English</option>
-          <option value="ur" ${currentLang === "ur" ? "selected" : ""}>Urdu (اردو)</option>
-          <option value="tr" ${currentLang === "tr" ? "selected" : ""}>Türkçe</option>
-        </select>
-
-        <!-- Glassmorphism Vertical Options Menu -->
-        <div id="trans-lang-menu" class="audio-dropdown-menu" style="display: none; position: absolute; top: 115%; right: 0; border-radius: 12px; padding: 0.4rem; min-width: 150px; z-index: 1000; flex-direction: column; gap: 0.3rem; animation: slideDown 0.25s ease forwards;">
-          <button type="button" data-lang="en" class="audio-option-btn ${currentLang === 'en' ? 'audio-option-btn--primary' : 'audio-option-btn--secondary'}" style="width: 100%; text-align: left;">English</button>
-          <button type="button" data-lang="ur" class="audio-option-btn ${currentLang === 'ur' ? 'active-ur' : ''} ${currentLang === 'ur' ? 'audio-option-btn--primary' : 'audio-option-btn--secondary'}" style="width: 100%; text-align: left;">Urdu (اردو)</button>
-          <button type="button" data-lang="tr" class="audio-option-btn ${currentLang === 'tr' ? 'audio-option-btn--primary' : 'audio-option-btn--secondary'}" style="width: 100%; text-align: left;">Türkçe</button>
-        </div>
-      </div>
+       <button type="button" class="lang-pill" data-lang-open aria-label="Choose language">${langFlagSvg(currentLang)}<span>${langNativeName(currentLang)}</span></button>
       </div>
 
      <!-- Centered Title Below -->
@@ -2592,35 +2572,7 @@ async function renderTranslationReader(mode = "surah", id = 1) {
 
   document.getElementById("btn-back-trans").addEventListener("click", () => navigate("/translation"));
   
- // Native select interaction to toggle custom glass menu or change language directly
-  const langSelect = document.getElementById("trans-lang-select");
-  const langMenu = document.getElementById("trans-lang-menu");
 
-  if (langSelect && langMenu) {
-    // Prevent default native dropdown behavior and toggle custom glassmorphism list instead
-    langSelect.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      langMenu.style.display = langMenu.style.display === "none" ? "flex" : "none";
-    });
-
-    document.addEventListener("click", (e) => {
-      if (!langSelect.contains(e.target) && !langMenu.contains(e.target)) {
-        langMenu.style.display = "none";
-      }
-    });
-
-    langMenu.querySelectorAll("[data-lang]").forEach((optionBtn) => {
-      optionBtn.addEventListener("click", () => {
-        const selectedLang = optionBtn.dataset.lang;
-        if (typeof store.setLanguage === "function") {
-          store.setLanguage(selectedLang);
-        } else if (window.store && window.store.setLanguage) {
-          window.store.setLanguage(selectedLang);
-        }
-        renderTranslationReader(mode, id);
-      });
-    });
-  }
 // Delegated Listener for Bookmark & Audio Play in Translation Reader
 const translationContentEl = document.getElementById("translation-content");
 if (translationContentEl && !translationContentEl.dataset.hasListener) {
@@ -3021,7 +2973,7 @@ window.addEventListener('popstate', handleSurahExit);
 
         <!-- Middle: Arabic Text & Translation -->
         <div class="translation-row__arabic" dir="rtl" style="font-family: 'Amiri Quran', 'Scheherazade New', 'KFGQPC Uthmanic Script HAFS', 'Uthmanic', serif; font-size: 2rem; line-height: 2.4; text-align: right;">${ayah.arabicText}${rukuMarkHtml(ayah.surahNumber, ayah.ayahNumber)}</div>
-       <div class="translation-row__text" dir="${currentLang === "ur" ? "rtl" : "ltr"}">${ayah.translationText || ayah.translation || ayah.text || "(Translation) Verse text placeholder"}<button type="button" class="tafsir-trigger" aria-label="Show tafsir" title="Tafsir">${ICONS.tafsir}</button><div class="tafsir-panel" data-surah="${ayah.surahNumber}" data-ayah="${ayah.ayahNumber}"><div class="tafsir-panel__inner"><div class="tafsir-panel__body"></div></div></div></div>
+       <div class="translation-row__text" dir="${isRtlLang(currentLang) ? "rtl" : "ltr"}">${ayah.translationText || ayah.translation || ayah.text || "(Translation) Verse text placeholder"}${api.hasTafsir(currentLang) ? `<button type="button" class="tafsir-trigger" aria-label="Show tafsir" title="Tafsir">${ICONS.tafsir}</button><div class="tafsir-panel" data-surah="${ayah.surahNumber}" data-ayah="${ayah.ayahNumber}"><div class="tafsir-panel__inner"><div class="tafsir-panel__body"></div></div></div>` : ""}</div>
         <!-- Bottom Meta: Bookmark & Audio Play Buttons -->
         <div class="translation-row__actions" style="display: flex; gap: 0.5rem; margin-top: 0.75rem;">
         <button class="ayah-action btn-bookmark-trans ${isBookmarked ? 'is-active' : ''}" data-surah="${ayah.surahNumber}" data-ayah="${ayah.ayahNumber}" aria-label="${isBookmarked ? 'Remove bookmark' : 'Bookmark this ayah'}" aria-pressed="${isBookmarked}">
@@ -4075,6 +4027,11 @@ function renderTranslationGrid(mode, query) {
 
 // Word-by-word source (public Quran.com API). Change here if you ever host the data yourself.
 const QM_WBW_API = "https://api.quran.com/api/v4";
+// Languages Quran.com has word-by-word meanings for. Any other language shows the English word meanings
+// (the full verse translation still comes in the chosen language).
+function qmWbwLang(lang) {
+  return ["en", "ur", "tr", "bn", "zh", "fr", "hi", "id", "fa", "sd"].includes(lang) ? lang : "en";
+}
 // Languages written right to left (so new ones display correctly)
 function qmDir(lang) {
   return ["ur", "ar", "fa", "ps", "sd", "ug", "ckb", "dv", "he"].includes(lang) ? "rtl" : "ltr";
@@ -4253,14 +4210,14 @@ async function qmFetchJson(url) {
 }
 
 function qmLoadSurah(number, lang = qmLang()) {
-  const key = `${lang}:${number}`;
+  const key = `${lang}:${api.translationEdition(lang)}:${number}`;
   if (qm.cache.has(key)) return Promise.resolve(qm.cache.get(key));
   if (qm.pending.has(key)) return qm.pending.get(key);
 
   const meta = state.surahs.find((s) => s.number === number);
   const pages = Math.max(1, Math.ceil((meta ? meta.ayahCount : 286) / QM_WBW_PER_PAGE));
   const urls = Array.from({ length: pages }, (_, i) =>
-    `${QM_WBW_API}/verses/by_chapter/${number}?language=${lang}&words=true&word_fields=text_uthmani,transliteration&per_page=${QM_WBW_PER_PAGE}&page=${i + 1}`
+    `${QM_WBW_API}/verses/by_chapter/${number}?language=${qmWbwLang(lang)}&words=true&word_fields=text_uthmani,transliteration&per_page=${QM_WBW_PER_PAGE}&page=${i + 1}`
   );
 
   const p = Promise.all(urls.map(qmFetchJson))
@@ -4329,7 +4286,7 @@ function qmWordsHtml(number, verses, translations, lang) {
         .map(
           (w) => `<span class="qm-word" data-ayah="${v.n}"><span class="qm-word__ar" lang="ar">${qmEsc(w.ar)}</span>${
             w.tr ? `<span class="qm-word__tr" dir="ltr">${qmEsc(w.tr)}</span>` : ""
-          }${w.ur ? `<span class="qm-word__ur" lang="${lang}" dir="${dir}">${qmEsc(w.ur)}</span>` : ""}</span>`
+          }${w.ur ? `<span class="qm-word__ur" lang="${qmWbwLang(lang)}" dir="${qmDir(qmWbwLang(lang))}">${qmEsc(w.ur)}</span>` : ""}</span>`
         )
         .join("");
       const marked = !!bm && Number(bm.ayahNumber) === v.n;
@@ -4630,9 +4587,9 @@ function qmOpenPopover(marker) {
     <button type="button" class="qm-popover__btn" role="menuitem" data-qm-action="bookmark">
       ${marked ? ICONS.bookmarkFilled : ICONS.bookmark}<span>${marked ? "Remove bookmark" : "Bookmark"}</span>
     </button>
-    <button type="button" class="qm-popover__btn" role="menuitem" data-qm-action="tafsir">
+    ${api.hasTafsir(qmLang()) ? `<button type="button" class="qm-popover__btn" role="menuitem" data-qm-action="tafsir">
       ${ICONS.tafsir}<span>Tafsir</span>
-    </button>`;
+    </button>` : ""}`;
   // Inside #app so the light/dark theme variables apply
   document.getElementById("app").appendChild(pop);
   marker.classList.add("is-open");
@@ -4647,7 +4604,8 @@ function qmOpenPopover(marker) {
   pop.style.top = `${top}px`;
   qm.popAnchor = { y: window.scrollY, w: window.innerWidth };
 
-  pop.querySelector("[data-qm-action='tafsir']").addEventListener("click", () => {
+  const tafsirBtn = pop.querySelector("[data-qm-action='tafsir']");
+  if (tafsirBtn) tafsirBtn.addEventListener("click", () => {
     qmClosePopover();
     if (window.__openTafsirSheet) window.__openTafsirSheet(surah, ayah);
   });
@@ -6209,7 +6167,7 @@ function rlOpenPopover(anchor, ayah) {
     return cleanArabicFromDom(fallbackEl);
   }
   function fetchTranslation(surah, ayah) {
-    const lg = lang(), key = surah + ":" + lg;
+    const lg = lang(), key = surah + ":" + lg + ":" + api.translationEdition(lg);
     if (!transCache.has(key)) {
       const p = Promise.resolve()
         .then(() => api.getSurahTranslation(surah, lg))
@@ -6292,6 +6250,24 @@ function rlOpenPopover(anchor, ayah) {
     return lines;
   }
 
+// Chinese / Japanese have no spaces, so they are cut after any character (not only at spaces)
+  const CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]/;
+  const NO_LINE_START = /[，。、；：！？）」』】》〉,.;:!?)\]}]/;
+  function wrapText(c, text, maxW) {
+    if (!CJK.test(text)) return wrap(c, text.split(/\s+/), maxW);
+    const tokens = text.match(/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]|[^\s\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]+/g) || [];
+    const lines = []; let cur = "", prevCjk = true;
+    tokens.forEach((tok) => {
+      const isCjk = CJK.test(tok);
+      const t = cur ? cur + (!isCjk && !prevCjk ? " " : "") + tok : tok;
+      if (!cur || NO_LINE_START.test(tok) || c.measureText(t).width <= maxW) cur = t;
+      else { lines.push(cur); cur = tok; }
+      prevCjk = isCjk;
+    });
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
   const imgCache = new Map();
   function loadImg(url) {
     if (!imgCache.has(url)) {
@@ -6331,7 +6307,7 @@ function rlOpenPopover(anchor, ayah) {
     let tLines = [], tLH = tfs * tf.lh, tH = 0;
     if (showTr) {
       scratch.font = `${tfs}px ${tf.stack}`; scratch.direction = tf.rtl ? "rtl" : "ltr";
-      tLines = wrap(scratch, d.translation.split(/\s+/), innerW);
+      tLines = wrapText(scratch, d.translation, innerW);
       tH = tLines.length * tLH;
     }
     const gap = showAr && showTr ? 46 : 0;
@@ -8093,13 +8069,16 @@ const DB_REC = {
 
   /* ------------------------------------------------------------ translations of ayahs (from the site's own translation service) */
   const trCache = new Map();
+  const trDone = new Map(); // translations already received (so switching back to the verse needs no wait)
   async function ayahTranslation(s, a, lg) {
-    const k = s + ":" + lg;
+    const k = s + ":" + lg + ":" + api.translationEdition(lg);
     if (!trCache.has(k)) trCache.set(k, Promise.resolve().then(() => api.getSurahTranslation(s, lg)).then((d) => (d && d.ayahs) || []).catch(() => []));
     const arr = await trCache.get(k);
     if (!arr.length) trCache.delete(k);
     const it = arr.find((x) => Number(x.ayahNumber) === Number(a));
-    return it ? it.translationText || it.translation || it.text || "" : "";
+    const text = it ? it.translationText || it.translation || it.text || "" : "";
+         if (text) trDone.set(k + ":" + a, text);
+         return text;
   }
 
   /* ------------------------------------------------------------ UI state */
@@ -8124,7 +8103,7 @@ const DB_REC = {
 
   /* ---- verse / hadith bar ---- */
   function verseInner(now) {
-    let ar, refShort, refFull, trHtml = "", dir = lang() === "ur" ? "rtl" : "ltr";
+    let ar, refShort, refFull, trHtml = "", dir = isRtlLang(lang()) ? "rtl" : "ltr";
     if (ui.mode === "hadith") {
       const h = todaysHadith(now);
       ar = h.ar; refFull = h.src; refShort = h.src.split("·")[0].trim();
@@ -8136,7 +8115,8 @@ const DB_REC = {
       ar = state.quran[String(a.s)][a.a - 1].text;
       refShort = (inf.englishMeaning || inf.englishName || inf.name || "Surah " + a.s) + " • " + a.s + ":" + a.a;
       refFull = refShort;
-      trHtml = '<span class="db__wait">…</span>';
+      const got = trDone.get(a.s + ":" + lang() + ":" + api.translationEdition(lang()) + ":" + a.a);
+         trHtml = got ? esc(got) : '<span class="db__wait">…</span>';
     }
     return `
       <div class="db__body" data-db="text">
@@ -8164,6 +8144,7 @@ const DB_REC = {
     ayahTranslation(a.s, a.a, lg).then((txt) => {
       const el = root.querySelector(".db__tr");
       if (!el || ui.mode !== "ayah") return;
+      if (!el.querySelector(".db__wait")) return; // already showing the text: nothing to change, no second resize
       const bar = root.querySelector(".db");
       const set = () => { el.innerHTML = txt ? esc(txt) : '<span class="db__wait">Translation unavailable right now.</span>'; };
       ui.open && bar ? morph(bar, set) : set();
@@ -8217,7 +8198,7 @@ const DB_REC = {
         </div>
         <div class="dt__virtue" data-db="vclose"><div class="dt__virtueinner">
           <div class="dt__vh">${IC.spark}<span>VIRTUE &amp; BENEFIT</span></div>
-          <p class="dt__vp" dir="${lang() === "ur" ? "rtl" : "ltr"}">${esc(L(r.v))}</p>
+          <p class="dt__vp" dir="${isRtlLang(lang()) ? "rtl" : "ltr"}">${esc(L(r.v))}</p>
           <div class="dt__vsrc">${IC.book}<span>${esc(r.src)}</span></div>
         </div></div>
       </div>`;
@@ -8810,7 +8791,7 @@ const DB_REC = {
   const FLAG = "quran.offlineSaved";
   const EMBLEM = `<img class="od__emb" style="filter:none" alt="" src="data:image/webp;base64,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">`;
 
-  const REQUIRED = ["./", "css/styles.css", "js/app.js", "js/api.js", "js/storage.js", "js/player.js", "js/i18n.js",
+  const REQUIRED = ["./", "css/styles.css", "js/app.js", "js/api.js", "js/editions.js", "js/storage.js", "js/player.js", "js/i18n.js",
     "js/data/surahs.json", "js/data/quran.json", "js/data/paras.json", "js/data/audio.json"];
   const OPTIONAL = ["manifest.json", "favicon.ico", "icons/favicon-192x192.png", "icons/favicon-512x512.png", "icons/apple-touch-icon.png", "js/data/rukus.json", "js/data/reciters.json",
     "js/data/lang/en.json", "js/data/lang/ur.json", "js/data/lang/tr.json"];
@@ -9014,6 +8995,1762 @@ const DB_REC = {
   }
 
   new MutationObserver(mount).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  mount();
+})();
+
+/* =====================================================================
+   PRIVACY STATUS UPDATES INSTANTLY  (new)
+   In Settings > Privacy, the "Your current choice: Accepted / Rejected"
+   text now changes the moment you press Accept or Reject in the cookie
+   banner (after tapping "Change"), without refreshing the page.
+   Paste directly above the BOOT comment of app.js. Nothing else changes.
+   ===================================================================== */
+(function privacyStatus() {
+  if (window.__psWired) return;
+  window.__psWired = true;
+
+  const label = () => {
+    let c = null;
+    try { c = store.getCookieConsent(); } catch (e) {}
+    return c === "accepted" ? "Accepted" : c === "rejected" ? "Rejected" : "Not set";
+  };
+  const sync = () => {
+    const b = document.getElementById("reopen-cookie");
+    const card = b && b.closest(".settings-card");
+    const s = card && card.querySelector("p strong");
+    if (s) s.textContent = label();
+  };
+
+  // runs after the banner's own Accept / Reject handler has saved the choice
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#cookie-accept, #cookie-reject")) sync();
+  });
+  // same choice changed in another tab
+  window.addEventListener("storage", (e) => { if (e.key === "quran.cookieConsent") sync(); });
+})();
+
+/* =====================================================
+   LANGUAGE POPUP  (Quran with Translation + Word by Word)
+   One popup, opened from any button that has  data-lang-open.
+   Saves with store.setLanguage(), then renderView() so BOTH
+   sections show the new language.
+   Paste directly above the BOOT comment.
+   ===================================================== */
+const LANG_OPTIONS = [
+  { code: "en", name: "English" },
+  { code: "ur", name: "اردو" },
+  { code: "tr", name: "Türkçe" },
+  { code: "ar", name: "العربية" },
+  { code: "fa", name: "فارسی" },
+  { code: "ps", name: "پښتو" },
+  { code: "sd", name: "سنڌي" },
+  { code: "hi", name: "हिन्दी" },
+  { code: "bn", name: "বাংলা" },
+  { code: "id", name: "Bahasa Indonesia" },
+  { code: "ms", name: "Bahasa Melayu" },
+  { code: "zh", name: "中文" },
+  { code: "ja", name: "日本語" },
+  { code: "ko", name: "한국어" },
+  { code: "ru", name: "Русский" },
+  { code: "uz", name: "Oʻzbekcha" },
+  { code: "fr", name: "Français" },
+  { code: "es", name: "Español" },
+  { code: "de", name: "Deutsch" },
+  { code: "sw", name: "Kiswahili" },
+];
+
+// Languages written right to left
+function isRtlLang(code) {
+  return ["ur", "ar", "fa", "ps", "sd"].includes(code);
+}
+
+function langFlagSvg(code) {
+  const star = (cx, cy, r, f) => {
+    let d = "";
+    for (let i = 0; i < 10; i++) {
+      const a = (-90 + i * 36) * Math.PI / 180, rr = i % 2 ? r * 0.4 : r;
+      d += (i ? "L" : "M") + (cx + rr * Math.cos(a)).toFixed(1) + " " + (cy + rr * Math.sin(a)).toFixed(1);
+    }
+    return `<path d="${d}Z" fill="${f}"/>`;
+  };
+  const pk = `<rect width="60" height="40" fill="#01411C"/><rect width="15" height="40" fill="#fff"/><circle cx="37" cy="20" r="10" fill="#fff"/><circle cx="40" cy="17.5" r="8.4" fill="#01411C"/>${star(44.5, 15.5, 3.6, "#fff")}`;
+  const stripes3h = (a, b, c) => `<rect width="60" height="13.4" fill="${a}"/><rect y="13.3" width="60" height="13.4" fill="${b}"/><rect y="26.6" width="60" height="13.4" fill="${c}"/>`;
+  const stripes3v = (a, b, c) => `<rect width="20.1" height="40" fill="${a}"/><rect x="20" width="20.1" height="40" fill="${b}"/><rect x="40" width="20" height="40" fill="${c}"/>`;
+  const flags = {
+    en: `<rect width="60" height="40" fill="#012169"/><path d="M0 0L60 40M60 0L0 40" stroke="#fff" stroke-width="8"/><path d="M0 0L60 40M60 0L0 40" stroke="#C8102E" stroke-width="3"/><path d="M30 0V40M0 20H60" stroke="#fff" stroke-width="13"/><path d="M30 0V40M0 20H60" stroke="#C8102E" stroke-width="8"/>`,
+    ur: pk,
+    sd: pk,
+    tr: `<rect width="60" height="40" fill="#E30A17"/><circle cx="22.5" cy="20" r="10" fill="#fff"/><circle cx="25.5" cy="20" r="8" fill="#E30A17"/>${star(35, 20, 4.6, "#fff")}`,
+    ar: `<rect width="60" height="40" fill="#006C35"/><rect x="14" y="12" width="32" height="3.2" rx="1.6" fill="#fff"/><rect x="16" y="27" width="28" height="2.2" fill="#fff"/><path d="M16 27h28" stroke="#fff" stroke-width="1"/>`,
+    fa: `${stripes3h("#239F40", "#fff", "#DA0000")}<circle cx="30" cy="20" r="4.2" fill="none" stroke="#DA0000" stroke-width="1.8"/>`,
+    ps: `${stripes3v("#000", "#D32011", "#007A36")}<circle cx="30" cy="20" r="6" fill="none" stroke="#fff" stroke-width="1.6"/>`,
+    hi: `${stripes3h("#FF9933", "#fff", "#138808")}<circle cx="30" cy="20" r="4.6" fill="none" stroke="#000080" stroke-width="1.1"/><circle cx="30" cy="20" r="0.9" fill="#000080"/>`,
+    bn: `<rect width="60" height="40" fill="#006A4E"/><circle cx="27" cy="20" r="11" fill="#F42A41"/>`,
+    id: `<rect width="60" height="20" fill="#CE1126"/><rect y="20" width="60" height="20" fill="#fff"/>`,
+    ms: `<rect width="60" height="40" fill="#fff"/>${[0, 1, 2, 3].map((i) => `<rect y="${i * 11.4}" width="60" height="5.7" fill="#CC0001"/>`).join("")}<rect width="30" height="22.8" fill="#010066"/><circle cx="12" cy="11.4" r="6.4" fill="#FC0"/><circle cx="14" cy="11.4" r="5.4" fill="#010066"/>${star(21, 11.4, 4.4, "#FC0")}`,
+    zh: `<rect width="60" height="40" fill="#DE2910"/>${star(11, 11, 6.4, "#FFDE00")}${star(22, 5, 2, "#FFDE00")}${star(26, 10, 2, "#FFDE00")}${star(26, 16, 2, "#FFDE00")}${star(22, 21, 2, "#FFDE00")}`,
+    ja: `<rect width="60" height="40" fill="#fff"/><circle cx="30" cy="20" r="11" fill="#BC002D"/>`,
+    ko: `<rect width="60" height="40" fill="#fff"/><path d="M20 20a10 10 0 0 1 20 0z" fill="#CD2E3A"/><path d="M20 20a10 10 0 0 0 20 0z" fill="#0047A0"/><circle cx="25" cy="20" r="5" fill="#CD2E3A"/><circle cx="35" cy="20" r="5" fill="#0047A0"/><g stroke="#000" stroke-width="1.6"><path d="M7 8l5 3M8.5 5.5l5 3M5.5 10.5l5 3"/><path d="M48 29l5 3M46.5 31.5l5 3M49.5 26.5l5 3"/><path d="M53 8l-5 3M51.5 5.5l-5 3M54.5 10.5l-5 3"/><path d="M12 29l-5 3M13.5 31.5l-5 3M10.5 26.5l-5 3"/></g>`,
+    ru: stripes3h("#fff", "#0039A6", "#D52B1E"),
+    uz: `${stripes3h("#0099B5", "#fff", "#1EB53A")}<rect y="12.4" width="60" height="1.4" fill="#CE1126"/><rect y="26.2" width="60" height="1.4" fill="#CE1126"/><circle cx="9" cy="6.6" r="4" fill="#fff"/><circle cx="10.6" cy="6.6" r="3.4" fill="#0099B5"/>`,
+    fr: stripes3v("#0055A4", "#fff", "#EF4135"),
+    es: `<rect width="60" height="40" fill="#AA151B"/><rect y="10" width="60" height="20" fill="#F1BF00"/>`,
+    de: stripes3h("#000", "#DD0000", "#FFCE00"),
+    sw: `<rect width="60" height="40" fill="#1EB53A"/><path d="M0 40L60 0V40z" fill="#00A3DD"/><path d="M0 40L60 0" stroke="#FCD116" stroke-width="13"/><path d="M0 40L60 0" stroke="#000" stroke-width="8"/>`,
+  };
+  return `<span class="lang-flag"><svg viewBox="0 0 60 40" aria-hidden="true">${flags[code] || flags.en}</svg></span>`;
+}
+
+function langNativeName(code) {
+  return (LANG_OPTIONS.find((l) => l.code === code) || LANG_OPTIONS[0]).name;
+}
+
+function openLanguageModal() {
+  document.querySelectorAll(".lang-overlay").forEach((el) => el.remove());
+  const active = store.getLanguage();
+
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay reciter-overlay lang-overlay";
+  overlay.innerHTML = `
+    <div class="modal reciter-modal" role="dialog" aria-label="Choose language">
+      <button class="icon-btn modal-close" id="lang-close" aria-label="Close">${ICONS.close}</button>
+      <h2>Choose Language</h2>
+      <p class="modal-sub">Applies to Quran with Translation.</p>
+      <div class="reciter-list">
+        ${LANG_OPTIONS.map((l) => `
+          <button type="button" class="reciter-option lang-option ${l.code === active ? "is-active" : ""}" data-code="${l.code}" aria-pressed="${l.code === active}">
+            ${langFlagSvg(l.code)}
+            <span class="reciter-option__text"><span class="reciter-option__name" lang="${l.code}">${l.name}</span></span>
+            <span class="reciter-option__tick" aria-hidden="true">${TICK_ICON}</span>
+          </button>`).join("")}
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+  document.addEventListener("keydown", onKey);
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+  overlay.querySelector("#lang-close").addEventListener("click", close);
+
+  overlay.querySelectorAll(".lang-option").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = btn.dataset.code;
+      overlay.querySelectorAll(".lang-option").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      const changed = code !== store.getLanguage();
+      if (changed) {
+        store.setLanguage(code);
+        toast(`Language: ${langNativeName(code)}`, "success");
+      }
+      // close first (same 250 ms as the other popups), then rebuild the page in the new language
+      setTimeout(() => { close(); if (changed) renderView(); }, 250);
+    });
+  });
+}
+
+(function wireLanguagePopup() {
+  if (window.__langPopupWired) return;
+  window.__langPopupWired = true;
+
+  // Any button with data-lang-open opens the popup (works after every re-render)
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-lang-open]");
+    if (!b) return;
+    e.preventDefault();
+    openLanguageModal();
+  });
+
+  // Add the language button to the Word by Word top bar
+  const addToWordByWord = () => {
+    const actions = document.querySelector("#qm-reader .reader-topbar__actions");
+    if (!actions || actions.querySelector("[data-lang-open]")) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "icon-btn lang-icon-btn";
+    btn.setAttribute("data-lang-open", "");
+    btn.setAttribute("aria-label", "Choose language");
+    btn.title = "Choose language";
+    btn.innerHTML = langFlagSvg(store.getLanguage());
+    actions.insertBefore(btn, actions.firstChild);
+  };
+  const root = document.getElementById("app") || document.body;
+  new MutationObserver(addToWordByWord).observe(root, { childList: true, subtree: true });
+  addToWordByWord();
+})();
+
+/* =====================================================
+   TRANSLATION + TAFSIR CHOOSER  (Settings, under "Download Quran")
+   Two rows: Translation [Change]  and  Tafsir [Change].
+   Each Change opens a popup: language (flag + own name), then its choices.
+   Paste directly above the BOOT comment.
+   ===================================================== */
+(function wireEditionPicker() {
+  if (window.__edPickerWired) return;
+  window.__edPickerWired = true;
+
+  const curLang = () => (store.getLanguage ? store.getLanguage() : "en") || "en";
+
+  function currentName(kind, lang) {
+    if (kind === "translation") {
+      const id = api.selectedTranslation(lang);
+      const o = api.translationOptions(lang).find((x) => x.id === id);
+      return o ? o.name : "";
+    }
+    const slug = api.selectedTafsir(lang);
+    const o = api.tafsirOptions(lang).find((x) => x.slug === slug);
+    return o ? o.name : "";
+  }
+
+  function subHtml(kind) {
+    const lang = curLang();
+    if (kind === "tafsir" && !api.hasTafsir(lang)) {
+      return `No tafsir online for ${langNativeName(lang)}`;
+    }
+    return `${langNativeName(lang)} · ${currentName(kind, lang)}`;
+  }
+
+  function paintBar() {
+    const t = document.getElementById("ed-sub-translation");
+    const f = document.getElementById("ed-sub-tafsir");
+    if (t) t.textContent = subHtml("translation");
+    if (f) f.textContent = subHtml("tafsir");
+  }
+
+  function openPicker(kind) {
+    document.querySelectorAll(".ed-overlay").forEach((el) => el.remove());
+    const isTr = kind === "translation";
+    const here = curLang();
+    const groups = LANG_OPTIONS
+      .map((l) => ({ l, opts: isTr ? api.translationOptions(l.code) : api.tafsirOptions(l.code) }))
+      .filter((g) => g.opts.length); // languages with no tafsir are not listed
+
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay reciter-overlay lang-overlay ed-overlay";
+    overlay.innerHTML = `
+      <div class="modal reciter-modal" role="dialog" aria-label="${isTr ? "Choose translation" : "Choose tafsir"}">
+        <button class="icon-btn modal-close" id="ed-close" aria-label="Close">${ICONS.close}</button>
+        <h2>${isTr ? "Choose Translation" : "Choose Tafsir"}</h2>
+        <p class="modal-sub">${isTr ? "Pick the translation for each language." : "Pick the tafsir for each language."}</p>
+        <div class="reciter-list ed-list">
+          ${groups.map((g) => {
+            const sel = isTr ? api.selectedTranslation(g.l.code) : api.selectedTafsir(g.l.code);
+            return `<div class="ed-group" data-lang="${g.l.code}">
+              <div class="ed-group__head">${langFlagSvg(g.l.code)}<span lang="${g.l.code}">${g.l.name}</span></div>
+              ${g.opts.map((o) => {
+                const id = isTr ? o.id : o.slug;
+                return `<button type="button" class="reciter-option ed-option ${id === sel ? "is-active" : ""}" data-lang="${g.l.code}" data-id="${id}" aria-pressed="${id === sel}">
+                  <span class="reciter-option__text"><span class="reciter-option__name">${o.name}</span></span>
+                  <span class="reciter-option__tick" aria-hidden="true">${TICK_ICON}</span>
+                </button>`;
+              }).join("")}
+            </div>`;
+          }).join("")}
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+    document.addEventListener("keydown", onKey);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    overlay.querySelector("#ed-close").addEventListener("click", close);
+
+    // open at the language the reader is using now
+    const list = overlay.querySelector(".ed-list");
+    const mine = list.querySelector(`.ed-group[data-lang="${here}"]`);
+    if (mine) list.scrollTop = mine.offsetTop - list.offsetTop;
+
+    overlay.querySelectorAll(".ed-option").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lang = btn.dataset.lang, id = btn.dataset.id;
+        api.setEdition(kind, lang, id);
+        overlay.querySelectorAll(`.ed-option[data-lang="${lang}"]`).forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle("is-active", on);
+          b.setAttribute("aria-pressed", String(on));
+        });
+        toast(`${isTr ? "Translation" : "Tafsir"} saved`, "success");
+        paintBar();
+        setTimeout(close, 250);
+      });
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ed-open]");
+    if (!b) return;
+    e.preventDefault();
+    openPicker(b.dataset.edOpen);
+  });
+
+  function mount() {
+    const anchor = document.querySelector(".od-wrap");
+    if (!anchor || !anchor.parentNode) return;
+    const nx = anchor.nextElementSibling;
+    if (nx && nx.classList.contains("ed-wrap")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "od-wrap ed-wrap";
+    wrap.innerHTML = `
+      <div class="ed-card">
+        <div class="ed-row">
+          <div class="ed-text"><div class="ed-title">Translation</div><div class="ed-sub" id="ed-sub-translation"></div></div>
+          <button type="button" class="btn btn--ghost btn--sm" data-ed-open="translation">Change</button>
+        </div>
+        <div class="ed-sep"></div>
+        <div class="ed-row">
+          <div class="ed-text"><div class="ed-title">Tafsir</div><div class="ed-sub" id="ed-sub-tafsir"></div></div>
+          <button type="button" class="btn btn--ghost btn--sm" data-ed-open="tafsir">Change</button>
+        </div>
+      </div>`;
+    anchor.after(wrap);
+    paintBar();
+  }
+
+  new MutationObserver(mount).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  mount();
+})();
+
+/* =====================================================================
+   NET GUARD  (new)
+   Paste this block directly above the BOOT comment of app.js.
+   - No internet: outside requests fail at once, so the Translation and
+     Word-by-Word pages show Arabic instead of a circle that never ends.
+   - Weak internet: an outside request that takes too long is stopped.
+   - When the internet comes back, a page that failed loads again by itself.
+   - Frees the page scroll if a lock class is left behind by mistake.
+   ===================================================================== */
+(function netGuard() {
+  if (window.__netGuardWired) return;
+  window.__netGuardWired = true;
+
+  const realFetch = window.fetch.bind(window);
+  let failed = false;
+
+  window.fetch = function (input, init) {
+    let url = "";
+    try { url = typeof input === "string" ? input : (input && input.url) || String(input); } catch (e) { url = ""; }
+    let outside = false;
+    try { outside = new URL(url, location.href).origin !== location.origin; } catch (e) { outside = false; }
+    const hasSignal = !!((init && init.signal) || (input && typeof input === "object" && input.signal && input.url && input.signal.aborted));
+    if (!outside || hasSignal) return realFetch(input, init);
+
+    if (navigator.onLine === false) {
+      failed = true;
+      return Promise.reject(new TypeError("Offline"));
+    }
+    const ctrl = new AbortController();
+    const wait = /onrender\.com/.test(url) ? 45000 : 9000;
+    const timer = setTimeout(() => { failed = true; ctrl.abort(); }, wait);
+    return realFetch(input, Object.assign({}, init || {}, { signal: ctrl.signal })).then(
+      (res) => { clearTimeout(timer); return res; },
+      (err) => { clearTimeout(timer); failed = true; throw err; }
+    );
+  };
+
+  // internet is back: load the stuck page again, once
+  window.addEventListener("online", () => {
+    if (!failed) return;
+    failed = false;
+    setTimeout(() => {
+      if (document.querySelector(".modal-overlay")) return;
+      try { renderView(); } catch (e) { /* ignore */ }
+    }, 600);
+  });
+
+  // a leftover scroll lock must never freeze the page
+  const root = document.documentElement;
+  const free = () => {
+    if (root.classList.contains("modal-scroll-lock") && !document.querySelector(".modal-overlay")) {
+      root.classList.remove("modal-scroll-lock");
+    }
+    if (root.classList.contains("afp-lock") && !document.querySelector(".afp, .afp-overlay, [class*='afp-sheet']")) {
+      root.classList.remove("afp-lock");
+    }
+  };
+  ["touchstart", "wheel", "pointerdown"].forEach((ev) =>
+    document.addEventListener(ev, free, { capture: true, passive: true })
+  );
+
+  // the "page is loading" lock must never outlive the loading itself
+  let idle = 0;
+  setInterval(() => {
+    const view = document.getElementById("view");
+    const locked = root.classList.contains("ld-lock") || root.classList.contains("ld-hold");
+    const blank = !!(view && view.classList.contains("ld-blank"));
+    if (locked && !blank) { root.classList.remove("ld-lock", "ld-hold"); idle = 0; return; }
+    if (!blank) { idle = 0; return; }
+    const subLoading = /^Detecting location/i.test(((document.querySelector("#view .section__sub") || {}).textContent || "").trim());
+    const realLoading = document.querySelector("#translation-content > .loading-state, #qm-words > .qm-loading") || subLoading;
+    if (realLoading) { idle = 0; return; }
+    if (++idle >= 4) {
+      idle = 0;
+      view.classList.remove("ld-blank");
+      root.classList.remove("ld-lock", "ld-hold");
+      const sp = view.querySelector(":scope > .ld-page");
+      if (sp) sp.remove();
+    }
+  }, 1000);
+})();
+
+/* =====================================================================
+   PRAYER TIMES PAGE  (new)  -  Direction & Prayers page only
+   Paste this block directly above the BOOT comment of app.js.
+   It adds the banner, the sky prayer card, the city sheet and the prayer list
+   (Shafi/Hanafi, bells, azan reciter, alarm wheel, notifications).
+   It only touches the old prayer-times card (it hides that one). The Qibla
+   card and every other page are not touched.
+   ===================================================================== */
+(function prayerX() {
+  if (window.__pxWired) return;
+  window.__pxWired = true;
+
+  /* ---------------- settings: saved on this device (only after "Accept" on the cookie bar) ---------------- */
+  const PREF_KEY = "quran.prayerPrefs";
+  const CACHE_KEY = "quran.prayerCache";
+  const FIRED_KEY = "quran.prayerFired";
+  const memory = {};
+  const consent = () => { try { return localStorage.getItem("quran.cookieConsent") === "accepted"; } catch (e) { return false; } };
+  function rd(key, fallback) {
+    try {
+      if (consent()) { const v = localStorage.getItem(key); if (v) return JSON.parse(v); }
+    } catch (e) { /* ignore */ }
+    return memory[key] !== undefined ? memory[key] : fallback;
+  }
+  function wr(key, val) {
+    memory[key] = val;
+    try { if (consent()) localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* ignore */ }
+  }
+  const prefs = (function () {
+    const p = rd(PREF_KEY, {}) || {};
+    p.school = p.school === 1 ? 1 : 0;
+    p.azan = p.azan || "makkah-1";
+    p.alarms = p.alarms || {};
+    p.log = p.log || {};
+    return p;
+  })();
+  const savePrefs = () => wr(PREF_KEY, prefs);
+
+  /* ---------------- constants ---------------- */
+  const ORDER = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
+  const AR = { Fajr: "الفَجْر", Dhuhr: "الظُّهْر", Asr: "العَصْر", Maghrib: "المَغْرِب", Isha: "العِشَاء", Jumuah: "الجُمُعَة" };
+  const CLIP_SECONDS = 30;           // how long the azan plays when an alert fires
+  const DEFAULT_BEFORE = 15 * 60;    // default alert: 15 minutes before the prayer
+  const AZANS = [
+    ["makkah-1", "Makkah 1", "Masjid al-Haram"], ["makkah-2", "Makkah 2", "Masjid al-Haram"],
+    ["madinah-1", "Madinah 1", "Masjid an-Nabawi"], ["madinah-2", "Madinah 2", "Masjid an-Nabawi"],
+    ["alafasy", "Mishary Alafasy", "Kuwait"], ["al-qatami", "Nasser Al-Qatami", "Saudi Arabia"],
+    ["al-nafees", "Ahmad Al-Nafees", "Kuwait"], ["aqsa", "Al-Aqsa", "Jerusalem"],
+    ["cairo", "Cairo", "Egypt"], ["pakistan", "Pakistan", "Azan-e-Pak"],
+    ["istanbul", "Istanbul", "Turkey"], ["kuwait", "Kuwait", "Grand Mosque"],
+    ["dubai", "Dubai", "UAE"], ["qatar", "Doha", "Qatar"],
+    ["morocco", "Morocco", "Maghrebi style"], ["algeria", "Algeria", "Maghrebi style"],
+    ["indonesia", "Indonesia", "Adzan"], ["malaysia", "Malaysia", "Azan"],
+    ["bosnia", "Sarajevo", "Bosnia"], ["yemen", "Yemen", "Sana'a"],
+    ["oman", "Oman", "Muscat"], ["sudan", "Sudan", "Khartoum"],
+    ["bahrain", "Bahrain", "Manama"], ["iraq", "Iraq", "Baghdad"],
+  ].map((a) => ({ id: a[0], name: a[1], place: a[2], url: "audio/azan/" + a[0] + ".mp3" }));
+
+  /* ---------------- small helpers ---------------- */
+  const pad = (n) => String(n).padStart(2, "0");
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const toSec = (str) => { const m = /(\d{1,2}):(\d{2})/.exec(String(str || "")); return m ? (+m[1]) * 3600 + (+m[2]) * 60 : 0; };
+  const hm = (sec) => { sec = ((Math.round(sec) % 86400) + 86400) % 86400; return pad(Math.floor(sec / 3600)) + ":" + pad(Math.floor((sec % 3600) / 60)); };
+  function clock12(sec) {
+    sec = ((sec % 86400) + 86400) % 86400;
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+    return { t: (h % 12 || 12) + ":" + pad(m), ap: h >= 12 ? "pm" : "am" };
+  }
+  function rem(sec, long) {
+    sec = Math.max(0, Math.floor(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+    if (h > 0) return h + "h " + m + "m";
+    if (m > 0) return m + "m";
+    return sec + "s";
+  }
+  function partsIn(tz) {
+    let f;
+    try {
+      f = new Intl.DateTimeFormat("en-GB", { timeZone: tz || undefined, hourCycle: "h23", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch (e) {
+      f = new Intl.DateTimeFormat("en-GB", { hourCycle: "h23", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+    const o = {};
+    f.formatToParts(new Date()).forEach((p) => { o[p.type] = p.value; });
+    return { y: +o.year, m: +o.month, d: +o.day, wd: o.weekday, sec: (+o.hour % 24) * 3600 + (+o.minute) * 60 + (+o.second) };
+  }
+  function addDays(ymd, n) {
+    const d = new Date(Date.UTC(ymd.y, ymd.m - 1, ymd.d + n));
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+  }
+  const dayLabel = (ymd) => new Date(Date.UTC(ymd.y, ymd.m - 1, ymd.d)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  function methodFor(lat, lon) {
+    if (lat >= 5 && lat <= 38 && lon >= 60 && lon <= 92) return 1;     // Karachi
+    if (lat >= 12 && lat <= 32 && lon >= 34 && lon <= 56) return 4;    // Umm al-Qura
+    if (lat >= 24 && lat <= 50 && lon >= -125 && lon <= -65) return 2; // North America
+    return 3;                                                          // Muslim World League
+  }
+
+  const vib = (ms) => { try { if (navigator.vibrate) navigator.vibrate(ms || 30); } catch (e) { /* ignore */ } };
+  const ymdKey = (y) => y.y + "-" + pad(y.m) + "-" + pad(y.d);
+  const dowOf = (y) => new Date(Date.UTC(y.y, y.m - 1, y.d)).getUTCDay();
+  const diffDays = (a, b) => Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86400000);
+  const parseKey = (k) => { const m = /^(\d+)-(\d+)-(\d+)$/.exec(k); return { y: +m[1], m: +m[2], d: +m[3] }; };
+
+  /* ---------------- icons ---------------- */
+  const P = {
+    pin: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.800 12 21 12 21z" fill="currentColor" stroke="none"/><circle cx="12" cy="9.500" r="2.600" fill="#fff" stroke="none"/>',
+    nav: '<path d="M4 11.500 20 4l-7.500 16-1.800-6.700z" fill="currentColor" stroke="none"/>',
+    down: '<path d="m6 9 6 6 6-6"/>', up: '<path d="m6 15 6-6 6 6"/>', left: '<path d="m15 6-6 6 6 6"/>', right: '<path d="m9 6 6 6-6 6"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
+    bellOn: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15z" fill="currentColor"/><path d="M10 21a2 2 0 0 0 4 0"/>',
+    menu: '<path d="M5 7h14M5 12h14M5 17h14"/>',
+    speaker: '<path d="M4 10v4h4l5 4V6l-5 4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/>',
+    alarm: '<circle cx="12" cy="13" r="7.500"/><path d="M12 9v4.500l3 1.500M4 5.500 7 3M20 5.500 17 3"/>',
+    check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', play: '<path d="M8 5.500v13l11-6.500z" fill="currentColor" stroke="none"/>',
+    pause: '<path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor" stroke="none"/>', x: '<path d="m6 6 12 12M18 6 6 18"/>',
+    target: '<circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.200" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+    search: '<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5.500l3.500 2"/>',
+    sunrise: '<path d="M3 17h18M7 17a5 5 0 0 1 10 0M12 6v3M5.200 10.200l1.800 1.800M18.800 10.200 17 12M4 20.500h16"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/>',
+    sunlow: '<path d="M6.500 17a5.500 5.500 0 0 1 11 0M12 6v2.500M4.500 10.500l1.700 1.700M19.500 10.500l-1.700 1.700M2.500 17h19M6 20.500h12"/>',
+    moonm: '<path d="M16 4.500a8 8 0 1 0 3.500 12.800A8.500 8.500 0 0 1 16 4.500z" fill="currentColor"/><circle cx="6.500" cy="16.500" r="1.500" fill="currentColor" stroke="none"/>',
+    moon: '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z" fill="currentColor"/>',
+    swap: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
+    man: '<circle cx="12" cy="5.500" r="3"/><path d="M7.500 21v-8.500a4.500 4.500 0 0 1 9 0V21M12 13v8"/>',
+    group: '<circle cx="12" cy="6" r="2.400"/><circle cx="5" cy="8" r="2"/><circle cx="19" cy="8" r="2"/><path d="M8.500 20v-6a3.500 3.500 0 0 1 7 0v6M2.500 18v-4a2.500 2.500 0 0 1 4-2M21.500 18v-4a2.500 2.500 0 0 0-4-2"/>',
+    star: '<path d="m12 2.500 2.900 6 6.600.9-4.800 4.600 1.200 6.500L12 17.300 6.100 20.500l1.200-6.500L2.500 9.400l6.600-.9z" fill="currentColor"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    cal: '<rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.500 10h17"/>',
+  };
+  const ic = (n, s) => '<svg class="px-ic" viewBox="0 0 24 24" width="' + (s || 20) + '" height="' + (s || 20) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (P[n] || "") + "</svg>";
+  const PRAYER_ICON = { Fajr: "sunrise", Dhuhr: "sun", Asr: "sunlow", Maghrib: "moonm", Isha: "moon" };
+  const MOSQUE_SKY = '<svg viewBox="0 0 320 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><g fill="currentColor"><rect x="196" y="20" width="9" height="100"/><path d="M200.500 4l5 16h-10z"/><rect x="270" y="34" width="8" height="86"/><path d="M274 18l4.500 16h-9z"/><path d="M206 120V86c0-20 19-34 38-34s38 14 38 34v34z"/><rect x="241" y="30" width="6" height="22"/><path d="M244 20l3.500 10h-7z"/><rect x="120" y="50" width="8" height="70"/><path d="M124 36l4 14h-8z"/></g></svg>';
+  const MOSQUE_ART = '<svg viewBox="0 0 170 190" aria-hidden="true"><defs><linearGradient id="pxm1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d7190"/><stop offset="1" stop-color="#3b3e57"/></linearGradient><linearGradient id="pxm2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a8fb0"/><stop offset="1" stop-color="#4a4d6a"/></linearGradient></defs>'
+    + '<rect x="14" y="42" width="11" height="140" fill="url(#pxm1)"/><path d="M19.500 12l7 30h-14z" fill="#7a7f9f"/><rect x="11" y="68" width="17" height="5" fill="#d9a23c"/><rect x="11" y="96" width="17" height="5" fill="#d9a23c"/>'
+    + '<rect x="145" y="30" width="11" height="152" fill="url(#pxm1)"/><path d="M150.500 4l7 26h-14z" fill="#7a7f9f"/><rect x="142" y="60" width="17" height="5" fill="#d9a23c"/><rect x="142" y="92" width="17" height="5" fill="#d9a23c"/>'
+    + '<path d="M44 182v-52c0-30 18-52 41-52s41 22 41 52v52z" fill="url(#pxm2)"/><rect x="82" y="56" width="6" height="22" fill="#9094b4"/><path d="M85 40l4 16h-8z" fill="#d9a23c"/>'
+    + '<path d="M40 182v-32h90v32z" fill="#454863"/><g fill="#ffcf6b"><path d="M52 182v-20a7 7 0 0 1 14 0v20z"/><path d="M78 182v-24a7 7 0 0 1 14 0v24z"/><path d="M104 182v-20a7 7 0 0 1 14 0v20z"/></g><rect x="0" y="182" width="170" height="4" fill="#2f3148"/></svg>';
+
+  /* ---------------- prayer data (aladhan) ---------------- */
+  const memo = new Map();
+  function diskGet(key) { const c = rd(CACHE_KEY, {}); return c && c[key]; }
+  function diskPut(key, val) {
+    const c = rd(CACHE_KEY, {}) || {};
+    c[key] = val;
+    const keys = Object.keys(c);
+    while (keys.length > 14) delete c[keys.shift()];
+    wr(CACHE_KEY, c);
+  }
+  function getDay(loc, ymd, school) {
+    const key = [loc.lat.toFixed(2), loc.lon.toFixed(2), ymd.y, ymd.m, ymd.d, school].join("|");
+    if (memo.has(key)) return memo.get(key);
+    const p = (async () => {
+      const ds = pad(ymd.d) + "-" + pad(ymd.m) + "-" + ymd.y;
+      const url = "https://api.aladhan.com/v1/timings/" + ds + "?latitude=" + loc.lat + "&longitude=" + loc.lon +
+        "&method=" + methodFor(loc.lat, loc.lon) + "&school=" + school + (loc.tz ? "&timezonestring=" + encodeURIComponent(loc.tz) : "");
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error("bad");
+        const j = await r.json();
+        const t = j.data.timings, h = j.data.date.hijri;
+        const out = {
+          t: { Fajr: t.Fajr, Sunrise: t.Sunrise, Dhuhr: t.Dhuhr, Asr: t.Asr, Maghrib: t.Maghrib, Isha: t.Isha },
+          hijri: { d: +h.day, m: h.month.number, mn: h.month.en, y: +h.year },
+        };
+        diskPut(key, out);
+        return out;
+      } catch (e) {
+        const d = diskGet(key);
+        if (d) return d;
+        throw e;
+      }
+    })();
+    memo.set(key, p);
+    p.catch(() => memo.delete(key));
+    return p;
+  }
+
+  /* ---------------- places ---------------- */
+  async function reverseName(lat, lon) {
+    try {
+      const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lon + "&localityLanguage=en");
+      const j = await r.json();
+      return { name: j.city || j.locality || j.principalSubdivision || "Your location", region: j.principalSubdivision || "", country: j.countryName || "" };
+    } catch (e) { return { name: "Your location", region: "", country: "" }; }
+  }
+  async function searchCity(q) {
+    const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(q) + "&count=8&language=en&format=json");
+    const j = await r.json();
+    return (j.results || []).map((x) => ({ name: x.name, region: x.admin1 || "", country: x.country || "", lat: x.latitude, lon: x.longitude, tz: x.timezone || "" }));
+  }
+  function gps() {
+    return new Promise((res, rej) => {
+      if (!navigator.geolocation) return rej(new Error("none"));
+      navigator.geolocation.getCurrentPosition((p) => res(p.coords), rej, { enableHighAccuracy: false, timeout: 12000, maximumAge: 600000 });
+    });
+  }
+  async function locFromGps() {
+    const c = await gps();
+    const n = await reverseName(c.latitude, c.longitude);
+    let tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { /* ignore */ }
+    return { lat: c.latitude, lon: c.longitude, name: n.name, region: n.region, country: n.country, tz: tz, auto: true };
+  }
+  const uniq = (arr) => arr.filter((v, i) => v && arr.indexOf(v) === i);
+  const locLine = (l) => uniq([l.name, l.country]).join(", ");
+
+  /* ---------------- sound: tick, chime, azan ---------------- */
+  let ac = null;
+  function audioCtx() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === "suspended") ac.resume();
+    } catch (e) { ac = null; }
+    return ac;
+  }
+  let lastTick = 0;
+  function tick() {
+    const now = Date.now();
+    if (now - lastTick < 28) return;
+    lastTick = now;
+    const c = audioCtx();
+    if (!c) return;
+    const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(2600, t); o.frequency.exponentialRampToValueAtTime(1300, t + 0.02);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.04);
+    try { if (navigator.vibrate) navigator.vibrate(4); } catch (e) { /* ignore */ }
+  }
+  function chime() {
+    const c = audioCtx();
+    if (!c) return;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      const t = c.currentTime + i * 0.45, o = c.createOscillator(), g = c.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+      o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 1.7);
+    });
+  }
+  const azanEl = new Audio();
+  azanEl.preload = "none";
+  let stopTimer = 0, fadeTimer = 0;
+  function stopAzan() {
+    clearTimeout(stopTimer); clearInterval(fadeTimer);
+    try { azanEl.pause(); azanEl.currentTime = 0; azanEl.volume = 1; } catch (e) { /* ignore */ }
+  }
+  function unlockAudio() {
+    audioCtx();
+    try { azanEl.volume = 0; const pr = azanEl.play(); if (pr && pr.then) pr.then(() => { azanEl.pause(); azanEl.volume = 1; }).catch(() => { azanEl.volume = 1; }); } catch (e) { /* ignore */ }
+  }
+  const avail = {};
+  async function isThere(a) {
+    if (avail[a.id] !== undefined) return avail[a.id];
+    try { const r = await fetch(a.url, { method: "HEAD", cache: "no-store" }); avail[a.id] = r.ok; } catch (e) { avail[a.id] = false; }
+    return avail[a.id];
+  }
+  const azanById = (id) => AZANS.find((a) => a.id === id) || AZANS[0];
+
+  /* ---------------- state ---------------- */
+  const S = { loc: null, ymd: null, day: null, tom: null, wd: "", listOff: 0, open: false, err: "", loading: false };
+
+  async function loadToday() {
+    if (!S.loc) return;
+    const n = partsIn(S.loc.tz);
+    const ymd = { y: n.y, m: n.m, d: n.d };
+    try {
+      const day = await getDay(S.loc, ymd, prefs.school);
+      let tom = null;
+      try { tom = await getDay(S.loc, addDays(ymd, 1), prefs.school); } catch (e) { tom = null; }
+      S.ymd = ymd; S.wd = n.wd; S.day = day; S.tom = tom; S.err = "";
+    } catch (e) { S.ymd = S.ymd || ymd; S.wd = n.wd; S.err = "Could not load prayer times. Check your internet and try again."; }
+  }
+
+  /* ---------------- period / next prayer ---------------- */
+  function calc(day, tom, now) {
+    const T = (k) => toSec(day.t[k]);
+    const f = T("Fajr"), sr = T("Sunrise"), dh = T("Dhuhr"), as = T("Asr"), mg = T("Maghrib"), is = T("Isha");
+    const tf = (tom ? toSec(tom.t.Fajr) : f) + 86400;
+    if (now < f) return { next: "Fajr", nextSec: f, prevSec: is - 86400, sky: "night", status: "Isha ends at " + hm(f), dot: "green", a: 4, b: -1, cur: 4 };
+    if (now < sr) return { next: "Dhuhr", nextSec: dh, prevSec: f, sky: "dawn", status: "Fajr ends at " + hm(sr) + " (sunrise)", dot: "green", a: 0, b: 1, cur: 0 };
+    if (now < dh) return { next: "Dhuhr", nextSec: dh, prevSec: f, sky: "morning", status: "Sunrise was at " + hm(sr) + (now >= sr + 1200 ? " · Duha time" : ""), dot: "sun", a: 0, b: 1, cur: -1 };
+    if (now < as) return { next: "Asr", nextSec: as, prevSec: dh, sky: "noon", status: "Dhuhr ends at " + hm(as), dot: "green", a: 1, b: 2, cur: 1 };
+    if (now < mg) return { next: "Maghrib", nextSec: mg, prevSec: as, sky: "afternoon", status: "Asr ends at " + hm(mg), dot: "green", a: 2, b: 3, cur: 2 };
+    if (now < is) return { next: "Isha", nextSec: is, prevSec: mg, sky: "sunset", status: "Maghrib ends at " + hm(is), dot: "green", a: 3, b: 4, cur: 3 };
+    return { next: "Fajr", nextSec: tf, prevSec: is, sky: "night", status: "Isha ends at " + hm(tf), dot: "green", a: 4, b: -1, cur: 4, tomorrow: true };
+  }
+  const prayerName = (k) => (k === "Dhuhr" && S.wd === "Fri" ? "Jumu'ah" : k);
+  const prayerAr = (k) => (k === "Dhuhr" && S.wd === "Fri" ? AR.Jumuah : AR[k]);
+
+  /* ---------------- render: banner + sky card ---------------- */
+  function bannerHtml() {
+    return '<div class="px-hello"><div class="px-hello__loc" data-px="open-loc">' + ic("pin", 22) + '<span data-px="locname">' + esc(S.loc ? locLine(S.loc) : "Choose a location") + '</span></div><div class="px-hello__hi">Assalamu Alaikum!</div></div>'
+      + '<div class="px-banner"><div class="px-banner__date" data-px="hijri">--</div>'
+      + '<div class="px-banner__clock" data-px="clock">--:--</div>'
+      + '<div class="px-banner__next">' + ic("clock", 34) + '<div><div class="px-banner__n1" data-px="bn1">Next Prayer</div><div class="px-banner__n2" data-px="bn2"></div></div></div>'
+      + '<div class="px-banner__art">' + MOSQUE_ART + "</div></div>";
+  }
+  function cardHtml() {
+    const C = 2 * Math.PI * 47;
+    return '<section class="px-card px-sky--night" data-px="card">'
+      + '<div class="px-card__stars"></div><div class="px-card__mosque">' + MOSQUE_SKY + "</div>"
+      + '<div class="px-card__top"><button type="button" class="px-pill" data-px="open-loc">' + ic("nav", 17) + '<span data-px="pillname">' + esc(S.loc ? S.loc.name : "Location") + "</span>" + ic("down", 15) + '</button><div class="px-card__hijri"><span data-px="moonico">' + ic("moon", 16) + '</span><span data-px="hijri2"></span></div></div>'
+      + '<div class="px-card__mid"><div class="px-card__txt"><div class="px-card__name"><span data-px="pname">--</span><span class="px-card__ar" data-px="par"></span></div><div class="px-card__time" data-px="ptime">--:--</div></div>'
+      + '<div class="px-ring"><svg viewBox="0 0 110 110"><defs><linearGradient id="px-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe29a"/><stop offset="1" stop-color="#ffb938"/></linearGradient></defs><circle cx="55" cy="55" r="47" class="px-ring__t"/><circle cx="55" cy="55" r="47" class="px-ring__p" data-px="ringp" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + C.toFixed(1) + '" transform="rotate(-90 55 55)"/></svg><div class="px-ring__in"><span data-px="ringico"></span><b data-px="ringtxt">--</b><small>left</small></div></div></div>'
+      + '<div class="px-card__status"><i class="px-dot" data-px="dot"></i><span data-px="status"></span></div>'
+      + '<div class="px-line" data-px="line"></div>'
+      + '<div class="px-card__more"><button type="button" class="px-more" data-px="more" aria-expanded="' + S.open + '" aria-label="Show all prayer times">' + ic(S.open ? "up" : "down", 18) + "</button></div>"
+      + "</section>";
+  }
+  function lineHtml(day, info) {
+    return '<div class="px-line__track"><i data-px="fill" style="width:0%"></i></div>' + ORDER.map((k, i) => {
+      let cls = "";
+      if (info) {
+        if (i <= info.a) cls += " is-past";
+        if (i === info.cur) cls += " is-cur";
+        if (i === info.b) cls += " is-next";
+      }
+      return '<div class="px-node' + cls + '" style="left:' + (i * 25) + '%"><span class="px-node__ic">' + ic(PRAYER_ICON[k], 20) + '</span><i class="px-node__dot"></i><b>' + prayerName(k) + "</b><small>" + (day ? hm(toSec(day.t[k])) : "--:--") + "</small></div>";
+    }).join("");
+  }
+
+  let root = null;
+  const q = (k) => root && root.querySelector('[data-px="' + k + '"]');
+  const setT = (k, v) => { const e = q(k); if (e && e.textContent !== v) e.textContent = v; };
+  let lastSig = "";
+  function paintLive() {
+    if (!root || !root.isConnected) return;
+    const n = S.loc ? partsIn(S.loc.tz) : partsIn();
+    const c = clock12(n.sec);
+    const clk = q("clock");
+    if (clk) { const h = '<span>' + c.t + "</span><small>" + c.ap + "</small>"; if (clk.dataset.v !== h) { clk.dataset.v = h; clk.innerHTML = h; } }
+    if (!S.day) return;
+    const info = calc(S.day, S.tom, n.sec);
+    const left = info.nextSec - n.sec;
+    const sig = info.sky + "|" + info.next + "|" + S.ymd.d + "|" + prefs.school + "|" + S.wd;
+    const card = q("card");
+    if (sig !== lastSig && card) {
+      lastSig = sig;
+      card.className = "px-card px-sky--" + info.sky;
+      setT("pname", prayerName(info.next));
+      setT("par", prayerAr(info.next));
+      const pt = hm(info.nextSec);
+      setT("ptime", pt);
+      q("ringico").innerHTML = ic(info.sky === "night" || info.sky === "sunset" ? "moon" : PRAYER_ICON[info.next] === "sunrise" ? "sunrise" : "sun", 22);
+      q("moonico").innerHTML = ic(info.sky === "night" || info.sky === "sunset" || info.sky === "dawn" ? "moon" : "sun", 16);
+      q("line").innerHTML = lineHtml(S.day, info);
+      q("dot").className = "px-dot px-dot--" + info.dot;
+      const h = S.day.hijri;
+      setT("hijri2", h.d + " " + h.mn + " " + h.y);
+      setT("hijri", pad(h.d) + "-" + pad(h.m) + "-" + h.y);
+      renderList();
+      renderTrack();
+    }
+    setT("status", info.status);
+    setT("ringtxt", rem(left));
+    setT("bn1", "Next Prayer - " + prayerName(info.next));
+    setT("bn2", rem(left) + " remaining");
+    const span = Math.max(60, info.nextSec - info.prevSec);
+    const p = Math.min(1, Math.max(0, (n.sec - info.prevSec) / span));
+    const fill = q("fill");
+    if (fill) fill.style.width = (info.b >= 0 ? ((info.a + p) / 4) * 100 : 100).toFixed(2) + "%";
+    const C = 2 * Math.PI * 47, ring = q("ringp");
+    if (ring) ring.setAttribute("stroke-dashoffset", (C * (1 - p)).toFixed(1));
+  }
+
+  /* ---------------- list (Today ‹ ›, Shafi/Hanafi, bells, menu) ---------------- */
+  function alarmCaption(k) {
+    const a = prefs.alarms[k];
+    if (!a || !a.on) return "";
+    return a.time ? "Alert at " + a.time : "Alert 15 min before";
+  }
+  let listSeq = 0;
+  const gender = () => (prefs.gender === "f" ? "f" : "m");
+  function chkHtml(k, val, dis) {
+    const f = gender() === "f";
+    const one = '<button type="button" class="px-chk ' + (f ? (val ? "is-gold" : "") : val === 2 ? "is-gold" : val === 1 ? "is-one" : "") + '" data-act="chk" data-kind="one" data-prayer="' + k + '"' + (dis ? " disabled" : "") + ' aria-label="Prayed alone"><i class="px-circ"></i>' + ic("man", 16) + "</button>";
+    if (f) return '<div class="px-chks">' + one + "</div>";
+    const jam = '<button type="button" class="px-chk ' + (val === 2 ? "is-gold" : "") + '" data-act="chk" data-kind="jam" data-prayer="' + k + '"' + (dis ? " disabled" : "") + ' aria-label="Prayed in jamaat"><i class="px-circ"></i>' + ic("group", 20) + "</button>";
+    return '<div class="px-chks">' + jam + one + "</div>";
+  }
+  const eidName = (h) => (h && h.m === 10 && h.d === 1 ? "Eid al-Fitr" : h && h.m === 12 && h.d === 10 ? "Eid al-Adha" : "");
+  async function renderList() {
+    const box = q("list");
+    if (!box) return;
+    box.hidden = !S.open;
+    if (!S.open || !S.loc) return;
+    const mySeq = ++listSeq;
+    const off = S.listOff, ymd = addDays(S.ymd, off), dkey = ymdKey(ymd);
+    let day = null, nextDay = null;
+    try { day = off === 0 ? S.day : await getDay(S.loc, ymd, prefs.school); nextDay = off === 0 ? S.tom : await getDay(S.loc, addDays(ymd, 1), prefs.school).catch(() => null); } catch (e) { day = null; }
+    if (!box.isConnected || mySeq !== listSeq) return;
+    const title = off === 0 ? "Today" : off === 1 ? "Tomorrow" : off === -1 ? "Yesterday" : dayLabel(ymd).split(",")[0];
+    const hj = day ? day.hijri : null;
+    const sub = dayLabel(ymd) + (hj ? " · " + hj.d + " " + hj.mn + " " + hj.y + " AH" : "");
+    const fri = dowOf(ymd) === 5, eid = eidName(hj), mode = gender();
+    S.selMeta = { fri: fri, eid: eid };
+    const lg = prefs.log[dkey] || {};
+    const nowSec = off === 0 ? partsIn(S.loc.tz).sec : 0;
+    let rows = "";
+    if (day) {
+      const T = (k) => toSec(day.t[k]);
+      const ends = { Fajr: T("Sunrise"), Dhuhr: T("Asr"), Asr: T("Maghrib"), Maghrib: T("Isha"), Isha: nextDay ? toSec(nextDay.t.Fajr) : T("Fajr") };
+      const info = off === 0 ? calc(S.day, S.tom, nowSec) : null;
+      const started = (k) => off < 0 || (off === 0 && nowSec >= T(k));
+      rows = ORDER.map((k) => {
+        const on = prefs.alarms[k] && prefs.alarms[k].on;
+        const cap = alarmCaption(k);
+        const eidRow = (k === "Dhuhr" && eid && mode === "m") ? '<div class="px-row" data-prayer="Eid"><span class="px-tile px-tile--Eid">' + ic("star", 24) + '</span><div class="px-row__txt">' + chkHtml("Eid", lg.Eid || 0, !(off < 0 || (off === 0 && nowSec >= T("Sunrise")))) + "<b>" + eid + " prayer</b><small>after sunrise</small></div></div>" : "";
+        const sunrise = k === "Dhuhr" ? '<div class="px-row px-row--sun"><span class="px-row__sun">' + ic("sun", 22) + '</span><span class="px-row__sn">Sunrise</span><span class="px-row__st">' + hm(T("Sunrise")) + "</span></div>" : "";
+        const nm = (k === "Dhuhr" && fri) ? "Jumu'ah" : k;
+        return sunrise + eidRow + '<div class="px-row' + (info && info.cur === ORDER.indexOf(k) ? " is-now" : "") + '" data-prayer="' + k + '">'
+          + '<span class="px-tile px-tile--' + k + '">' + ic(PRAYER_ICON[k], 26) + "</span>"
+          + '<div class="px-row__txt">' + chkHtml(k, lg[k] || 0, !started(k)) + "<b>" + nm + (info && info.cur === ORDER.indexOf(k) ? '<span class="px-now">Now</span>' : "") + "</b><small>" + hm(T(k)) + " – " + hm(ends[k]) + "</small>" + (cap ? '<em class="px-row__al">' + ic("bellOn", 11) + " " + cap + "</em>" : "") + "</div>"
+          + '<button type="button" class="px-mini" data-act="menu" data-prayer="' + k + '" aria-label="' + k + ' options">' + ic("menu", 18) + "</button>"
+          + '<b class="px-row__time">' + hm(T(k)) + "</b>"
+          + '<button type="button" class="px-bell' + (on ? " is-on" : "") + '" data-act="bell" data-prayer="' + k + '" aria-pressed="' + (!!on) + '" aria-label="Alert for ' + k + '">' + ic(on ? "bellOn" : "bell", 20) + "</button></div>";
+      }).join("");
+    } else rows = '<p class="px-empty">Could not load this day. Check your internet.</p>';
+    if (!box.querySelector(".px-list__rows")) {
+      box.innerHTML = '<div class="px-list__head"><button type="button" class="px-round" data-act="prev" aria-label="Previous day">' + ic("left", 18) + '</button><div><b data-px="ltitle"></b><small data-px="lsub"></small></div><button type="button" class="px-round" data-act="next" aria-label="Next day">' + ic("right", 18) + "</button></div>"
+        + '<div class="px-list__tool"><span>Asr timing</span><button type="button" class="px-school" data-act="school" aria-label="Switch between Shafi and Hanafi"><span data-px="lschool"></span>' + ic("swap", 14) + "</button></div>"
+        + '<div class="px-list__rows" data-px="lrows"></div>';
+    }
+    const setTxt = (sel, v) => { const e = box.querySelector(sel); if (e && e.textContent !== v) e.textContent = v; };
+    setTxt('[data-px="ltitle"]', title); setTxt('[data-px="lsub"]', sub); setTxt('[data-px="lschool"]', prefs.school ? "Hanafi" : "Shafi");
+    const rowsEl = box.querySelector('[data-px="lrows"]');
+    if (rowsEl._h !== rows) {
+      rowsEl._h = rows;
+      const tpl = document.createElement("template");
+      tpl.innerHTML = rows;
+      const fresh = Array.from(tpl.content.children), old = Array.from(rowsEl.children);
+      const keyOf = (el) => el.getAttribute("data-prayer") || ("x" + (el.className || ""));
+      if (fresh.length !== old.length || fresh.some((f, i) => keyOf(f) !== keyOf(old[i]))) { rowsEl.innerHTML = rows; }
+      else fresh.forEach((f, i) => { if (old[i].outerHTML !== f.outerHTML) old[i].replaceWith(f); });
+    }
+    renderTrack();
+  }
+
+  /* ---------------- prayer record: check circles, ring, week row, insights ---------------- */
+  const GOLD = "#e0a526", BLACK = "#0d0d0d", RED = "#e5484d";
+  function dayVals(off) {
+    // 2 = jamaat (gold), 1 = alone (black), -1 = missed (red), 0 = not yet / not tracked
+    const key = ymdKey(addDays(S.ymd, off)), lg = prefs.log[key] || {};
+    let ends = null;
+    if (off === 0 && S.day) {
+      const T = (k) => toSec(S.day.t[k]);
+      ends = { Fajr: T("Sunrise"), Dhuhr: T("Asr"), Asr: T("Maghrib"), Maghrib: T("Isha"), Isha: (S.tom ? toSec(S.tom.t.Fajr) : T("Fajr")) + 86400 };
+    }
+    const now = off === 0 && S.loc ? partsIn(S.loc.tz).sec : 0;
+    const tracked = true;
+    return ORDER.map((k) => {
+      const v = lg[k] || 0;
+      if (v > 0) return gender() === "f" ? 2 : v;
+      if (off > 0 || !tracked) return 0;
+      if (off < 0) return -1;
+      return ends && now >= ends[k] ? -1 : 0;
+    });
+  }
+  function ringSvg(vals, size, thick, cls) {
+    const r = 40, C = 2 * Math.PI * r, seg = C / 5;
+    let out = '<svg viewBox="0 0 100 100" width="' + size + '" height="' + size + '" class="' + (cls || "") + '" aria-hidden="true">';
+    vals.forEach((v, i) => {
+      const col = v === 2 ? GOLD : v === 1 ? BLACK : v === -1 ? RED : "";
+      out += '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke-width="' + thick + '" stroke-dasharray="' + seg.toFixed(1) + " " + (C - seg).toFixed(1) + '" stroke-dashoffset="' + (-(i * C / 5)).toFixed(1) + '" transform="rotate(-90 50 50)" class="px-seg' + (col ? "" : " is-empty") + (v === 1 ? " is-one" : "") + '"' + (col ? ' stroke="' + col + '"' : "") + "/>";
+    });
+    return out + "</svg>";
+  }
+  function renderTrack() {
+    const box = q("track");
+    if (!box || !S.ymd) return;
+    if (!prefs.logStart) { prefs.logStart = ymdKey(S.ymd); savePrefs(); }
+    const off = Math.min(0, S.listOff), vals = dayVals(off), mode = gender();
+    const prayed = vals.filter((v) => v > 0).length, jam = vals.filter((v) => v === 2).length, missed = vals.filter((v) => v === -1).length;
+    const label = off === 0 ? "Today" : dayLabel(addDays(S.ymd, off));
+    const sum = mode === "f" ? prayed + " of 5 prayed" : prayed + " of 5 prayed · " + jam + " in jamaat";
+    const dow = dowOf(S.ymd), mon = -((dow + 6) % 7);
+    let week = "";
+    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach((nm, i) => {
+      const o = mon + i, v = dayVals(o), allRed = v.every((x) => x === -1), none = v.every((x) => x === 0);
+      week += '<button type="button" class="px-day' + (o === 0 ? " is-today" : "") + (o === off ? " is-sel" : "") + (o > 0 ? " is-future" : "") + '" data-act="day" data-off="' + o + '" aria-label="' + nm + '">'
+        + (allRed ? '<span class="px-day__x">' + ic("x", 16) + "</span>" : ringSvg(v, 34, 11, "px-day__r" + (none ? " is-none" : ""))) + "<small>" + nm + "</small></button>";
+    });
+    const html = '<div class="px-track__top"><div class="px-track__l"><b>Prayer record</b><small>' + label + '</small><span class="px-track__sum">' + sum + (missed ? " · " + missed + " missed" : "") + "</span>"
+      + '<div class="px-who" role="radiogroup" aria-label="Who is praying">'
+      + '<button type="button" class="px-who__b' + (mode === "m" && prefs.gender ? " is-on" : "") + '" data-act="gender" data-g="m" role="radio"><i class="px-circ"></i>Male</button>'
+      + '<button type="button" class="px-who__b' + (mode === "f" ? " is-on" : "") + '" data-act="gender" data-g="f" role="radio"><i class="px-circ"></i>Female</button></div></div>'
+      + '<div class="px-tring">' + ringSvg(vals, 104, 11, "px-tring__svg") + '<div class="px-tring__c"><b>' + prayed + "/5</b><small>prayed</small></div></div></div>"
+      + '<div class="px-week">' + week + "</div>"
+      + '<div class="px-track__btns"><button type="button" class="px-btn" data-act="pickdate">' + ic("cal", 16) + 'Other date</button><button type="button" class="px-btn" data-act="insights">' + ic("chart", 16) + "Insights</button></div>";
+    if (box._h !== html) { box._h = html; box.innerHTML = html; }
+  }
+  function goDay(off) {
+    S.listOff = Math.min(0, off); S.open = true;
+    const mb = q("more"); if (mb) { mb.setAttribute("aria-expanded", "true"); mb.innerHTML = ic("up", 18); }
+    renderList();
+    const l = q("list"); if (l && l.scrollIntoView) setTimeout(() => l.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }
+  function starBurst(el) {
+    const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const wrap = document.createElement("div");
+    wrap.className = "px-star";
+    wrap.style.left = cx + "px"; wrap.style.top = cy + "px";
+    wrap.innerHTML = '<span class="px-star__m">' + ic("star", 40) + "</span>" + [0, 1, 2, 3, 4].map((i) => '<span class="px-star__s" style="--a:' + (i * 72) + "deg;--d:" + (34 + (i % 2) * 14) + 'px">' + ic("star", 12) + "</span>").join("");
+    host().appendChild(wrap);
+    vib([20, 40, 20, 40, 60]);
+    setTimeout(() => wrap.remove(), 1800);
+  }
+  function setCheck(k, kind, btn) {
+    const key = ymdKey(addDays(S.ymd, S.listOff));
+    const lg = prefs.log[key] || (prefs.log[key] = {});
+    const old = lg[k] || 0, mode = gender();
+    let v;
+    if (mode === "f") v = old ? 0 : 2;
+    else if (kind === "jam") v = old === 2 ? 0 : 2;
+    else v = old === 1 ? 0 : 1;
+    if (v) lg[k] = v; else delete lg[k];
+    if (!Object.keys(lg).length) delete prefs.log[key];
+    const keys = Object.keys(prefs.log).sort(); while (keys.length > 400) delete prefs.log[keys.shift()];
+    savePrefs();
+    const m = S.selMeta || {};
+    const star = v === 2 && old !== 2 && ((k === "Dhuhr" && m.fri) || (k === "Eid" && mode === "m") || (k === "Fajr" && mode === "f" && m.eid));
+    renderList();
+    if (star) setTimeout(() => { const nb = q("list") && q("list").querySelector('.px-row[data-prayer="' + k + '"] .px-chk.is-gold'); starBurst(nb || btn); }, 40);
+  }
+  function openInsights() {
+    const today = S.ymd, start = prefs.logStart ? parseKey(prefs.logStart) : today;
+    const span = Math.max(1, Math.min(30, diffDays(start, today) + 1));
+    const per = {}; ORDER.forEach((k) => { per[k] = { p: 0, j: 0, m: 0 }; });
+    let prayedAll = 0, best = 0, run = 0;
+    const tot = { p: 0, j: 0, m: 0 }, f = gender() === "f";
+    for (let i = span - 1; i >= 0; i--) {
+      const o = -i, vals = dayVals(o);
+      if (vals.every((v) => v === 0)) continue;
+      vals.forEach((v, idx) => { const k = ORDER[idx]; if (v > 0) { per[k].p++; tot.p++; if (v === 2) { per[k].j++; tot.j++; } } else if (v === -1) { per[k].m++; tot.m++; } });
+      if (vals.every((v) => v > 0)) { prayedAll++; run++; best = Math.max(best, run); } else if (o !== 0 || vals.some((v) => v === -1)) run = 0;
+    }
+    const all = tot.p + tot.m, pct = all ? Math.round((tot.p / all) * 100) : 0, jp = tot.p ? Math.round((tot.j / tot.p) * 100) : 0;
+    const bars = ORDER.map((k) => { const t = per[k].p + per[k].m || 1; return '<div class="px-ins__row"><span>' + k + '</span><div class="px-ins__bar"><i style="width:' + (per[k].j / t) * 100 + "%;background:" + GOLD + '"></i><i style="width:' + ((per[k].p - per[k].j) / t) * 100 + "%;background:" + BLACK + '"></i><i style="width:' + (per[k].m / t) * 100 + "%;background:" + RED + '"></i></div></div>'; }).join("");
+    openSheet('<div class="px-grab"></div><div class="px-sheet__bar"><b class="px-sheet__t2">Insights</b><button type="button" class="px-done" data-x>Done</button></div>'
+      + '<p class="px-sheet__s">Last ' + span + " day" + (span === 1 ? "" : "s") + " (from the day you started the record)</p>"
+      + '<div class="px-ins__grid"><div><b>' + pct + "%</b><small>prayed</small></div>" + (f ? "" : "<div><b>" + jp + "%</b><small>in jamaat</small></div>") + "<div><b>" + run + "</b><small>day streak</small></div><div><b>" + best + "</b><small>best streak</small></div><div><b>" + tot.m + "</b><small>missed</small></div><div><b>" + prayedAll + "</b><small>full days</small></div></div>"
+      + '<div class="px-ins__bars">' + bars + '</div><p class="px-ins__key"><i style="background:' + GOLD + '"></i>' + (f ? "Prayed" : "Jamaat") + (f ? "" : '<i style="background:' + BLACK + '"></i>Alone') + '<i style="background:' + RED + '"></i>Missed</p>', "px-ov--tall");
+  }
+  function openDatePick() {
+    const todayKey = ymdKey(S.ymd);
+    const ov = openSheet('<div class="px-sheet__bar"><b class="px-sheet__t2">Pick a date</b><button type="button" class="px-done" data-x>Cancel</button></div><p class="px-sheet__s">See or edit your prayers on an earlier day.</p><input class="px-date" type="date" max="' + todayKey + '" value="' + ymdKey(addDays(S.ymd, Math.min(0, S.listOff))) + '"><button type="button" class="px-use px-use--go" data-act="godate"><span>Show this day</span>' + ic("right", 18) + "</button>", "px-ov--alarm");
+    ov.querySelector('[data-act="godate"]').addEventListener("click", () => {
+      const v = ov.querySelector("input").value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+      const off = diffDays(S.ymd, parseKey(v));
+      ov.close();
+      setTimeout(() => goDay(Math.min(0, off)), 240);
+    });
+  }
+
+  /* ---------------- overlays / sheets ---------------- */
+  const host = () => document.getElementById("app") || document.body;
+  function openSheet(inner, cls) {
+    const ov = document.createElement("div");
+    ov.className = "px-ov " + (cls || "");
+    ov.innerHTML = '<div class="px-ov__bg"></div><div class="px-sheet" role="dialog" aria-modal="true">' + inner + "</div>";
+    host().appendChild(ov);
+    document.documentElement.classList.add("px-lock");
+    requestAnimationFrame(() => ov.classList.add("is-in"));
+    ov.close = function () {
+      if (ov.dataset.closing) return;
+      ov.dataset.closing = "1";
+      ov.classList.remove("is-in");
+      if (typeof ov.onClose === "function") { try { ov.onClose(); } catch (e) { /* ignore */ } }
+      setTimeout(() => { ov.remove(); unlockIfNone(); }, 230);
+    };
+    ov.querySelector(".px-ov__bg").addEventListener("click", () => ov.close());
+    // swipe down to close
+    const sheet = ov.querySelector(".px-sheet");
+    let y0 = 0, dy = 0, drag = false;
+    sheet.addEventListener("touchstart", (e) => {
+      drag = false; dy = 0;
+      if (e.touches.length !== 1 || e.target.closest(".px-col, input")) return;
+      if (sheet.scrollTop > 0) return;
+      y0 = e.touches[0].clientY; drag = true;
+    }, { passive: true });
+    sheet.addEventListener("touchmove", (e) => {
+      if (!drag) return;
+      dy = e.touches[0].clientY - y0;
+      if (dy <= 0) { dy = 0; sheet.style.transform = ""; return; }
+      if (e.cancelable) e.preventDefault();
+      sheet.style.transition = "none";
+      sheet.style.transform = "translateY(" + dy + "px)";
+    }, { passive: false });
+    const endDrag = () => {
+      if (!drag) return;
+      drag = false;
+      sheet.style.transition = "transform .2s ease, opacity .2s ease";
+      if (dy > 90) { sheet.style.transform = "translateY(110vh)"; ov.close(); }
+      else sheet.style.transform = "";
+    };
+    sheet.addEventListener("touchend", endDrag);
+    sheet.addEventListener("touchcancel", endDrag);
+    ov.addEventListener("click", (e) => { if (e.target.closest("[data-x]")) ov.close(); });
+    return ov;
+  }
+  function unlockIfNone() { if (!document.querySelector(".px-ov")) document.documentElement.classList.remove("px-lock"); }
+  function toast(msg) {
+    const t = document.createElement("div");
+    t.className = "px-toast"; t.textContent = msg;
+    host().appendChild(t);
+    requestAnimationFrame(() => t.classList.add("is-in"));
+    setTimeout(() => { t.classList.remove("is-in"); setTimeout(() => t.remove(), 250); }, 2600);
+  }
+
+  /* city sheet */
+  function openLocation() {
+    const ov = openSheet(
+      '<div class="px-grab"></div><button type="button" class="px-x" data-x aria-label="Close">' + ic("x", 22) + "</button>"
+      + '<h3 class="px-sheet__t">Location</h3><p class="px-sheet__s">' + esc(S.loc ? uniq([S.loc.name, S.loc.region, S.loc.country]).join(" · ") : "Pick where you are") + "</p>"
+      + '<button type="button" class="px-use" data-act="gps">' + ic("target", 24) + "<span>Use my location</span>" + ic("right", 18) + "</button>"
+      + '<label class="px-search">' + ic("search", 22) + '<input type="search" placeholder="Search a city" autocomplete="off" aria-label="Search a city"></label>'
+      + '<div class="px-results" aria-live="polite"></div>', "px-ov--loc");
+    const input = ov.querySelector("input"), out = ov.querySelector(".px-results");
+    let timer = 0, seq = 0;
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      const v = input.value.trim();
+      if (v.length < 2) { out.innerHTML = ""; return; }
+      timer = setTimeout(async () => {
+        const my = ++seq;
+        out.innerHTML = '<p class="px-empty">Searching…</p>';
+        try {
+          const list = await searchCity(v);
+          if (my !== seq) return;
+          out.innerHTML = list.length ? list.map((c, i) => '<button type="button" class="px-res" data-i="' + i + '"><b>' + esc(c.name) + "</b><small>" + esc([c.region, c.country].filter(Boolean).join(", ")) + "</small></button>").join("") : '<p class="px-empty">No city found.</p>';
+          out._list = list;
+        } catch (e) { if (my === seq) out.innerHTML = '<p class="px-empty">Could not search. Check your internet.</p>'; }
+      }, 350);
+    });
+    out.addEventListener("click", (e) => {
+      const b = e.target.closest(".px-res");
+      if (!b || !out._list) return;
+      const c = out._list[+b.dataset.i];
+      useLocation({ lat: c.lat, lon: c.lon, name: c.name, region: c.region, country: c.country, tz: c.tz, auto: false });
+      ov.close();
+    });
+    ov.querySelector('[data-act="gps"]').addEventListener("click", async () => {
+      const btn = ov.querySelector('[data-act="gps"]');
+      btn.classList.add("is-busy");
+      try { const l = await locFromGps(); useLocation(l); ov.close(); }
+      catch (e) { btn.classList.remove("is-busy"); toast("Location is blocked. Allow it in your browser, or search a city."); }
+    });
+  }
+  async function useLocation(l) {
+    S.loc = l; prefs.loc = l; savePrefs();
+    S.listOff = 0; lastSig = "";
+    paintAll(true);
+    await loadToday();
+    paintAll(false);
+  }
+
+  /* three-dash menu */
+  function openMenu(prayer) {
+    const ov = openSheet('<div class="px-pop__t">' + prayer + "</div>"
+      + '<button type="button" class="px-opt" data-o="azan"><span class="px-opt__i">' + ic("speaker", 22) + "</span><span>Choose azan reciter</span>" + ic("right", 16) + "</button>"
+      + '<button type="button" class="px-opt" data-o="alarm"><span class="px-opt__i">' + ic("alarm", 22) + "</span><span>Set alarm</span>" + ic("right", 16) + "</button>", "px-ov--pop");
+    ov.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-o]");
+      if (!b) return;
+      ov.close();
+      setTimeout(() => (b.dataset.o === "azan" ? openReciters() : openAlarm(prayer)), 240);
+    });
+  }
+
+  /* reciter list */
+  function openReciters() {
+    unlockAudio();
+    const ov = openSheet('<div class="px-grab"></div><div class="px-sheet__bar"><b class="px-sheet__t2">Azan reciter</b><button type="button" class="px-done" data-x>Done</button></div>'
+      + '<p class="px-sheet__s">Tap a name to choose it for all prayers. Tap the play button to listen.</p><div class="px-recs"></div>', "px-ov--tall");
+    const list = ov.querySelector(".px-recs");
+    list.innerHTML = AZANS.map((a) => '<div class="px-rec" data-id="' + a.id + '"><button type="button" class="px-rec__pick"><span class="px-radio"></span><span class="px-rec__n"><b>' + esc(a.name) + "</b><small>" + esc(a.place) + '</small></span></button><button type="button" class="px-rec__play" aria-label="Listen to ' + esc(a.name) + '">' + ic("play", 18) + "</button></div>").join("");
+    const mark = () => list.querySelectorAll(".px-rec").forEach((r) => r.classList.toggle("is-sel", r.dataset.id === prefs.azan));
+    mark();
+    AZANS.forEach((a) => isThere(a).then((ok) => { const r = list.querySelector('[data-id="' + a.id + '"]'); if (r && !ok) { r.classList.add("is-missing"); r.querySelector("small").textContent = a.place + " · not added yet"; } }));
+    let playing = "";
+    const resetBtns = () => list.querySelectorAll(".px-rec__play").forEach((b) => { b.innerHTML = ic("play", 18); b.parentNode.classList.remove("is-playing"); });
+    azanEl.onended = () => { playing = ""; resetBtns(); };
+    list.addEventListener("click", (e) => {
+      const row = e.target.closest(".px-rec");
+      if (!row) return;
+      const a = azanById(row.dataset.id);
+      if (e.target.closest(".px-rec__play")) {
+        if (playing === a.id) { stopAzan(); playing = ""; resetBtns(); return; }
+        stopAzan(); resetBtns();
+        if (avail[a.id] === false) { toast("This azan file is not added yet."); return; }
+        azanEl.src = a.url;
+        azanEl.play().then(() => { playing = a.id; row.classList.add("is-playing"); row.querySelector(".px-rec__play").innerHTML = ic("pause", 18); }).catch(() => toast("Could not play this azan."));
+        return;
+      }
+      prefs.azan = a.id; savePrefs(); mark(); toast("Azan reciter saved: " + a.name);
+    });
+    ov.onClose = () => { stopAzan(); azanEl.onended = null; };
+  }
+
+  /* alarm wheel */
+  function openAlarm(prayer) {
+    audioCtx();
+    const base = S.day ? toSec(S.day.t[prayer]) : 12 * 3600;
+    const a = prefs.alarms[prayer];
+    const startSec = a && a.time ? toSec(a.time) : base - DEFAULT_BEFORE;
+    const sh = ((startSec % 86400) + 86400) % 86400, H = Math.floor(sh / 3600), M = Math.floor((sh % 3600) / 60);
+    const hours = Array.from({ length: 12 }, (_, i) => i + 1), mins = Array.from({ length: 60 }, (_, i) => i), aps = ["AM", "PM"];
+    const REP = 9; // hours and minutes are repeated so the wheel goes round (59 -> 00, 12 -> 1)
+    const col = (arr, f, loop) => '<div class="px-col" data-n="' + arr.length + '" data-loop="' + (loop ? 1 : 0) + '">' + Array.from({ length: loop ? REP : 1 }, () => arr.map((v) => "<div>" + f(v) + "</div>").join("")).join("") + "</div>";
+    const ov = openSheet('<div class="px-sheet__bar"><b class="px-sheet__t2">Alarm · ' + prayer + '</b><button type="button" class="px-done" data-act="save">Done</button></div>'
+      + '<p class="px-sheet__s">' + prayer + " is at " + (S.day ? hm(base) : "--:--") + ". Default is 15 minutes before.</p>"
+      + '<div class="px-wheel"><i class="px-wheel__l1"></i><i class="px-wheel__l2"></i>' + col(hours, (v) => v, true) + '<span class="px-wheel__c">:</span>' + col(mins, (v) => pad(v), true) + col(aps, (v) => v, false) + "</div>"
+      + '<button type="button" class="px-link" data-act="reset">Use 15 minutes before (default)</button>', "px-ov--alarm");
+    const cols = ov.querySelectorAll(".px-col");
+    const IH = 44, idx = [((H % 12) || 12) - 1, M, H >= 12 ? 1 : 0], cur = idx.slice();
+    cols.forEach((c, i) => {
+      const len = +c.dataset.n, loop = c.dataset.loop === "1", mid = loop ? Math.floor(REP / 2) : 0;
+      let shown = null;
+      const mk = (n) => {
+        if (shown) shown.classList.remove("on");
+        shown = c.children[n]; if (shown) shown.classList.add("on");
+      };
+      c.scrollTop = (mid * len + idx[i]) * IH;
+      mk(mid * len + idx[i]);
+      let raf = 0, endT = 0;
+      c.addEventListener("scroll", () => {
+        if (!raf) raf = requestAnimationFrame(() => {
+          raf = 0;
+          const n = Math.max(0, Math.min(c.children.length - 1, Math.round(c.scrollTop / IH)));
+          const v = n % len;
+          if (v !== cur[i] || shown !== c.children[n]) { const changed = v !== cur[i]; cur[i] = v; mk(n); if (changed) tick(); }
+        });
+        if (loop) {
+          clearTimeout(endT);
+          endT = setTimeout(() => {
+            const n = Math.round(c.scrollTop / IH);
+            if (n < len * 2 || n >= len * (REP - 2)) { c.style.scrollSnapType = "none"; c.scrollTop = (mid * len + (n % len)) * IH; mk(mid * len + (n % len)); requestAnimationFrame(() => { c.style.scrollSnapType = ""; }); }
+          }, 140);
+        }
+      }, { passive: true });
+    });
+    const value = () => { let h = (cur[0] + 1) % 12; if (cur[2] === 1) h += 12; return pad(h) + ":" + pad(cur[1]); };
+    ov.querySelector('[data-act="save"]').addEventListener("click", () => {
+      prefs.alarms[prayer] = { on: true, time: value() }; savePrefs();
+      askPermission(); ov.close(); renderList(); toast(prayer + " alert set for " + value());
+    });
+    ov.querySelector('[data-act="reset"]').addEventListener("click", () => {
+      prefs.alarms[prayer] = { on: true, time: null }; savePrefs();
+      askPermission(); ov.close(); renderList(); toast(prayer + " alert: 15 minutes before");
+    });
+  }
+
+  /* ---------------- alerts ---------------- */
+  function askPermission() {
+    unlockAudio();
+    try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) { /* ignore */ }
+  }
+  function toggleBell(prayer) {
+    const a = prefs.alarms[prayer] || { on: false, time: null };
+    a.on = !a.on;
+    prefs.alarms[prayer] = a; savePrefs();
+    if (a.on) {
+      askPermission();
+      try { if ("Notification" in window && Notification.permission === "denied") toast("Browser notifications are blocked. You will still get the alert while this page is open."); else toast(prayer + " alert on"); } catch (e) { /* ignore */ }
+      if (!S.loc || !S.day) startScheduler();
+    }
+    renderList();
+  }
+  async function sysNotify(title, body, tag) {
+    try {
+      if (!("Notification" in window) || Notification.permission !== "granted") return;
+      const opts = { body: body, icon: "favicon.png", badge: "favicon.png", vibrate: [300, 150, 300, 150, 600], tag: tag, renotify: true, requireInteraction: true, data: { url: "#/direction" } };
+      const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
+      if (reg && reg.showNotification) { await reg.showNotification(title, opts); return; }
+      new Notification(title, opts);
+    } catch (e) { /* ignore */ }
+  }
+  let vibTimer = 0;
+  function ring(prayer, msg) {
+    const old = document.querySelector(".px-call");
+    if (old) old.remove();
+    const el = document.createElement("div");
+    el.className = "px-call";
+    el.setAttribute("role", "alert");
+    el.innerHTML = '<div class="px-call__card"><span class="px-call__logo"><img src="favicon.png" alt=""></span><div class="px-call__txt"><div class="px-call__top"><span>Quran</span><span>now</span></div><b class="px-call__h">Allah is calling you</b><p class="px-call__p">' + esc(msg) + '</p></div><button type="button" class="px-call__stop" aria-label="Stop the azan">Stop</button></div>';
+    host().appendChild(el);
+    requestAnimationFrame(() => el.classList.add("is-in"));
+    const buzz = () => { try { if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 800]); } catch (e) { /* ignore */ } };
+    buzz(); clearInterval(vibTimer); vibTimer = setInterval(buzz, 3000);
+    let gone = false;
+    const end = (openPage) => {
+      if (gone) return; gone = true;
+      clearInterval(vibTimer); try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) { /* ignore */ }
+      stopAzan(); el.classList.remove("is-in"); el.classList.add("is-out"); setTimeout(() => el.remove(), 280);
+      if (openPage === true && !/^#\/direction/.test(location.hash)) location.hash = "#/direction";
+    };
+    el.querySelector(".px-call__stop").addEventListener("click", (e) => { e.stopPropagation(); end(false); });
+    el.addEventListener("click", () => end(true));
+    // swipe up (or sideways) to dismiss and stop the azan
+    const card = el.querySelector(".px-call__card");
+    let x0 = 0, y0 = 0, dx = 0, dy = 0, drag = false;
+    card.addEventListener("touchstart", (e) => { if (e.touches.length !== 1) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = dy = 0; drag = true; card.style.transition = "none"; }, { passive: true });
+    card.addEventListener("touchmove", (e) => { if (!drag) return; dx = e.touches[0].clientX - x0; dy = e.touches[0].clientY - y0; if (dy > 0) dy = 0; if (e.cancelable) e.preventDefault(); card.style.transform = "translate(" + dx + "px," + dy + "px)"; card.style.opacity = String(Math.max(0.2, 1 - Math.max(-dy, Math.abs(dx)) / 220)); }, { passive: false });
+    const up = () => {
+      if (!drag) return; drag = false;
+      card.style.transition = "transform .2s ease, opacity .2s ease";
+      if (dy < -40 || Math.abs(dx) > 90) { card.style.transform = "translate(" + dx + "px,-120px)"; card.style.opacity = "0"; end(false); }
+      else { card.style.transform = ""; card.style.opacity = ""; }
+    };
+    card.addEventListener("touchend", (e) => { const moved = Math.abs(dx) > 8 || Math.abs(dy) > 8; up(); if (moved && e.cancelable) e.preventDefault(); });
+    card.addEventListener("touchcancel", up);
+    el._end = end;
+    const a = azanById(prefs.azan);
+    isThere(a).then((ok) => {
+      if (!ok) { chime(); setTimeout(() => clearInterval(vibTimer), 4000); setTimeout(() => end(false), 9000); return; }
+      azanEl.src = a.url; azanEl.volume = 1; azanEl.currentTime = 0;
+      azanEl.onended = () => { clearInterval(vibTimer); setTimeout(() => end(false), 6000); };
+      azanEl.play().catch(() => chime());
+      clearTimeout(stopTimer);
+      stopTimer = setTimeout(() => {
+        let v = 1;
+        clearInterval(fadeTimer);
+        fadeTimer = setInterval(() => { v -= 0.1; if (v <= 0) { clearInterval(fadeTimer); stopAzan(); clearInterval(vibTimer); setTimeout(() => end(false), 6000); } else azanEl.volume = Math.max(0, v); }, 200);
+      }, CLIP_SECONDS * 1000);
+    });
+  }
+  window.__pxRing = ring; // used for testing only
+
+  const fired = rd(FIRED_KEY, {}) || {};
+  function checkAlarms() {
+    if (!S.loc || !S.day) return;
+    const n = partsIn(S.loc.tz);
+    ORDER.forEach((k) => {
+      const a = prefs.alarms[k];
+      if (!a || !a.on) return;
+      const pSec = toSec(S.day.t[k]);
+      const at = a.time ? toSec(a.time) : pSec - DEFAULT_BEFORE;
+      const key = S.ymd.y + "-" + S.ymd.m + "-" + S.ymd.d + ":" + k;
+      if (n.sec >= at && n.sec - at < 120 && !fired[key]) {
+        fired[key] = 1;
+        const keys = Object.keys(fired); while (keys.length > 20) delete fired[keys.shift()];
+        wr(FIRED_KEY, fired);
+        const diff = pSec - n.sec, nm = prayerName(k);
+        const msg = diff > 90 ? nm + " prayer at " + hm(pSec) + " · " + rem(diff) + " left" : "It is time for " + nm + " prayer";
+        ring(nm, msg);
+        sysNotify("Allah is calling you", msg, "px-" + k);
+      }
+    });
+  }
+  let sched = 0;
+  async function startScheduler() {
+    if (!S.loc) { if (prefs.loc) S.loc = prefs.loc; else return; }
+    if (!S.day && !S.loading) { S.loading = true; await loadToday(); S.loading = false; }
+  }
+  setInterval(() => {
+    try {
+      if (S.loc && S.ymd) {
+        const n = partsIn(S.loc.tz);
+        if (n.d !== S.ymd.d && !S.loading) { S.loading = true; lastSig = ""; loadToday().then(() => { S.loading = false; }); }
+      }
+      checkAlarms();
+      if (root && root.isConnected) paintLive();
+    } catch (e) { /* ignore */ }
+  }, 1000);
+
+  /* ---------------- mount on the Direction page ---------------- */
+  function paintAll(loading) {
+    if (!root || !root.isConnected) return;
+    window.__pxLoc = S.loc; window.dispatchEvent(new Event("px:loc"));   // tell the Qibla card
+    root.querySelectorAll('[data-px="locname"], [data-px="pillname"]').forEach((e) => { e.textContent = e.dataset.px === "pillname" ? (S.loc ? S.loc.name : "Location") : (S.loc ? locLine(S.loc) : "Choose a location"); });
+    const err = root.querySelector('[data-px="err"]');
+    if (err) { err.hidden = !S.err; err.textContent = S.err; }
+    lastSig = "";
+    paintLive();
+    if (S.open) renderList();
+    renderTrack();
+  }
+  function build() {
+    const r = document.createElement("div");
+    r.className = "px-root";
+    r.innerHTML = bannerHtml() + cardHtml() + '<p class="px-err" data-px="err" hidden></p><div class="px-list" data-px="list" hidden></div><section class="px-track" data-px="track"></section>';
+    r.addEventListener("click", (e) => {
+      const t = e.target.closest("[data-px='open-loc'], [data-px='more'], [data-act]");
+      if (!t) return;
+      if (t.dataset.px === "open-loc") return openLocation();
+      if (t.dataset.px === "more") {
+        S.open = !S.open;
+        t.setAttribute("aria-expanded", String(S.open));
+        t.innerHTML = ic(S.open ? "up" : "down", 18);
+        renderList();
+        return;
+      }
+      const act = t.dataset.act, k = t.dataset.prayer;
+      if (act === "prev") { S.listOff -= 1; renderList(); }
+      else if (act === "next") { S.listOff += 1; renderList(); }
+      else if (act === "school") {
+        prefs.school = prefs.school ? 0 : 1; savePrefs(); S.listOff = S.listOff;
+        (async () => { await loadToday(); lastSig = ""; paintLive(); renderList(); })();
+      } else if (act === "chk") { if (!t.disabled) setCheck(k, t.dataset.kind, t); else toast("This prayer has not started yet."); }
+      else if (act === "gender") { prefs.gender = t.dataset.g; savePrefs(); renderList(); renderTrack(); }
+      else if (act === "day") { if (+t.dataset.off <= 0) goDay(+t.dataset.off); }
+      else if (act === "pickdate") openDatePick();
+      else if (act === "insights") openInsights();
+      else if (act === "bell") toggleBell(k);
+      else if (act === "menu") openMenu(k);
+    });
+    return r;
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest(".px-root button, .px-ov button, .px-call button")) vib(30);
+  }, true);
+  let mounting = false;
+  async function mount() {
+    if (!/^#\/direction/.test(location.hash)) { return; }
+    const view = document.getElementById("view");
+    if (!view || view.querySelector(".px-root")) return;
+    const grid = view.querySelector(".settings-grid");
+    const denied = !grid && /Location permission denied|Failed to load prayer timings/i.test(view.textContent || "");
+    if (!grid && !denied) return;
+    const oldCard = grid && grid.querySelector("#next-prayer-countdown") && grid.querySelector("#next-prayer-countdown").closest(".settings-card");
+    if (grid && !oldCard) return;
+    if (denied) { view.innerHTML = '<div class="settings-grid" style="padding-top:20px"></div>'; }
+    const g = grid || view.querySelector(".settings-grid");
+    root = build();
+    g.insertBefore(root, oldCard || g.firstChild);
+    if (oldCard) oldCard.remove();
+    lastSig = "";
+    if (S.day) { paintAll(false); }
+    if (mounting) return;
+    mounting = true;
+    try {
+      if (!S.loc && prefs.loc) S.loc = prefs.loc;
+      if (!S.loc || (S.loc && S.loc.auto)) {
+        try { const l = await locFromGps(); S.loc = l; prefs.loc = l; savePrefs(); } catch (e) { /* keep the saved place */ }
+      }
+      if (!S.loc) { S.err = "Allow location, or tap the city button to pick a city."; paintAll(false); openLocation(); return; }
+      paintAll(true);
+      if (!S.day || S.loc !== S.lastLoc) { S.lastLoc = S.loc; await loadToday(); }
+      paintAll(false);
+    } finally { mounting = false; }
+  }
+  new MutationObserver(() => { mount(); }).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  window.addEventListener("hashchange", () => {
+    document.querySelectorAll(".px-ov").forEach((o) => o.remove());
+    unlockIfNone();
+    stopAzan();
+    setTimeout(mount, 50);
+  });
+  mount();
+  // alerts must work on every page, so load today's times in the background if any bell is on
+  if (prefs.loc && Object.keys(prefs.alarms).some((k) => prefs.alarms[k] && prefs.alarms[k].on)) { S.loc = prefs.loc; loadToday(); }
+})();
+
+/* =====================================================================
+   QIBLA CARD (new)  -  Direction & Prayers page only
+   Paste this block directly above the BOOT comment of app.js.
+   It replaces only the old Qibla card. Every name starts with qb.
+   ===================================================================== */
+(function qiblaX() {
+  if (window.__qbWired) return;
+  window.__qbWired = true;
+
+  const KAABA = { lat: 21.4225, lon: 39.8262 };
+  const SAVE_KEY = "quran.qiblaPrefs";
+  const rad = (d) => d * Math.PI / 180, deg = (r) => r * 180 / Math.PI;
+  const norm = (a) => ((a % 360) + 360) % 360;
+  const delta = (to, from) => ((to - from + 540) % 360) - 180;
+  const cardinal = (a) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(norm(a) / 45) % 8];
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const consent = () => { try { return localStorage.getItem("quran.cookieConsent") === "accepted"; } catch (e) { return false; } };
+
+  const prefs = (function () {
+    let p = {};
+    try { if (consent()) p = JSON.parse(localStorage.getItem(SAVE_KEY) || "{}") || {}; } catch (e) { /* ignore */ }
+    return { vibrate: p.vibrate !== false, style: p.style || "" };
+  })();
+  const save = () => { try { if (consent()) localStorage.setItem(SAVE_KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
+  if (prefs.style) currentCompassStyle = prefs.style;
+
+  /* ---------------- direction maths (great circle to the Kaaba) ---------------- */
+  function bearing(a, b) {
+    const p1 = rad(a.lat), p2 = rad(b.lat), dl = rad(b.lon - a.lon);
+    return norm(deg(Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl))));
+  }
+  function angularDist(a, b) {
+    const p1 = rad(a.lat), p2 = rad(b.lat), dp = p2 - p1, dl = rad(b.lon - a.lon);
+    const h = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+    return 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  /* ---------------- state ---------------- */
+  let loc = window.__pxLoc || null;
+  let card = null, map = null;
+  let target = 0, shown = 0, hasSensor = false, aligned = false, raf = 0, listening = false, noSensorTimer = 0;
+  const qibla = () => (loc ? bearing(loc, KAABA) : 0);
+  const km = () => (loc ? Math.round(angularDist(loc, KAABA) * 6371) : 0);
+
+  /* ---------------- drawings ---------------- */
+  const polar = (a, r) => [(100 + r * Math.sin(rad(a))).toFixed(2), (100 - r * Math.cos(rad(a))).toFixed(2)];
+  function ticks(step, r1, r2, big, rBig, cls) {
+    let d = "", D = "";
+    for (let a = 0; a < 360; a += step) {
+      const isBig = a % big === 0, s = polar(a, isBig ? rBig : r1), e = polar(a, r2);
+      const seg = "M" + s + "L" + e;
+      if (isBig) D += seg; else d += seg;
+    }
+    return '<path class="' + cls + '" d="' + d + '"/><path class="' + cls + ' is-big" d="' + D + '"/>';
+  }
+  const GOLD = '<linearGradient id="qbGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".35" stop-color="#e3b33c"/><stop offset=".65" stop-color="#9a7116"/><stop offset="1" stop-color="#f6d670"/></linearGradient>';
+  const miniKaaba = (s) => '<g transform="scale(' + s + ')"><path d="M-8 -5 0 -8 8 -5 0 -2z" fill="#4a4a4e"/><path d="M-8 -5 0 -2V9L-8 5.500z" fill="#141416"/><path d="M8 -5 0 -2V9L8 5.500z" fill="#050506"/><path d="M-8 -2 0 1 8 -2V0L0 3-8 0z" fill="#e9b93a"/><path d="M2.500 4 5.500 3V6.500L2.500 7.800z" fill="#f3cd5c"/></g>';
+  const badge = () => '<g class="qb-badge"><circle r="11.500" fill="#fbf0d2" stroke="url(#qbGold)" stroke-width="2.600"/>' + miniKaaba(0.95) + "</g>";
+
+  function star(n, rOut, rIn, turn, cls) {
+    let pts = [];
+    for (let i = 0; i < n * 2; i++) pts.push(polar(turn + i * 180 / n, i % 2 ? rIn : rOut).join(","));
+    return '<polygon class="' + cls + '" points="' + pts.join(" ") + '"/>';
+  }
+  const letters = (r, size) => [["N", 0], ["E", 90], ["S", 180], ["W", 270]].map((l) => {
+    const p = polar(l[1], r);
+    return '<text class="qb-card-letter' + (l[0] === "N" ? " is-n" : "") + '" x="' + p[0] + '" y="' + p[1] + '" font-size="' + size + '" transform="rotate(' + l[1] + " " + p[0] + " " + p[1] + ')">' + l[0] + "</text>";
+  }).join("");
+
+  /* compass 1: ornate dial */
+  function dialSvg() {
+    let orn = "", dots = "";
+    for (let a = 45; a < 360; a += 45) if (a % 90) { const p = polar(a, 57); orn += '<g class="qb-orn" transform="translate(' + p + ') rotate(' + a + ')"><circle r="3.600"/><ellipse rx="6" ry="1.700" transform="rotate(-30)"/></g>'; }
+    for (let a = 0; a < 360; a += 15) { const p = polar(a, 82.500); dots += '<circle class="qb-gdot" cx="' + p[0] + '" cy="' + p[1] + '" r=".8"/>'; }
+    for (let a = 22.500; a < 360; a += 45) { const p = polar(a, 41); dots += '<circle class="qb-gdot" cx="' + p[0] + '" cy="' + p[1] + '" r="1.500"/>'; }
+    return '<svg viewBox="0 0 200 200" class="qb-svg"><defs>' + GOLD + "</defs>"
+      + '<circle class="qb-face" cx="100" cy="100" r="92"/><circle class="qb-rim" cx="100" cy="100" r="93" stroke-width="7.500"/>'
+      + '<g class="qb-rot">'
+      + '<circle class="qb-line" cx="100" cy="100" r="85"/><circle class="qb-line" cx="100" cy="100" r="79"/><circle class="qb-line" cx="100" cy="100" r="66"/><circle class="qb-line" cx="100" cy="100" r="57"/><circle class="qb-line" cx="100" cy="100" r="28"/>'
+      + ticks(7.5, 79.5, 85, 30, 77, "qb-tick") + dots + orn
+      + star(8, 50, 14, 22.500, "qb-star2") + star(8, 55, 13, 0, "qb-star") + star(16, 34, 16, 11.250, "qb-star2")
+      + letters(70, 13)
+      + '<path class="qb-goldline" d="M100 15V27M185 100H173M100 185V173M15 100H27"/>'
+      + '<g data-qb="needle"><path d="M100 24 106.500 100H100z" fill="#ffb066"/><path d="M100 24 93.500 100H100z" fill="#f2761f"/><g data-qb="mark" data-r="62">' + badge() + "</g></g>"
+      + "</g>"
+      + '<circle cx="100" cy="100" r="12" fill="url(#qbGold)"/><circle cx="100" cy="100" r="4.500" fill="#fff6d0"/>'
+      + '<path class="qb-index" d="M100 1 93 -9h14z"/></svg>';
+  }
+  /* compass 2: faceted arrow */
+  function arrowSvg() {
+    return '<svg viewBox="0 0 200 200" class="qb-svg"><defs>' + GOLD + "</defs>"
+      + '<circle class="qb-halo" cx="100" cy="100" r="94"/>'
+      + '<g class="qb-rot">' + ticks(6, 87, 92, 30, 84, "qb-atick") + letters(73, 12) + "</g>"
+      + '<circle class="qb-inner" cx="100" cy="100" r="60"/>'
+      + '<g data-qb="needle"><path class="qb-arrow-l" d="M100 24 56 140 100 116z"/><path class="qb-arrow-r" d="M100 24 144 140 100 116z"/><path class="qb-arrow-e" d="M100 24 144 140 100 116 56 140z"/>'
+      + '<g data-qb="mark" data-r="92">' + badge() + "</g></g>"
+      + '<circle cx="100" cy="100" r="7" fill="url(#qbGold)"/>'
+      + '<path class="qb-index" d="M100 1 93 -9h14z"/></svg>';
+  }
+  /* compass 3: navigator with the turn angle in the middle */
+  function classicSvg() {
+    let nums = "";
+    for (let a = 30; a < 360; a += 30) if (a % 90) { const p = polar(a, 68); nums += '<text class="qb-num" x="' + p[0] + '" y="' + p[1] + '" transform="rotate(' + a + " " + p + ')">' + a + "</text>"; }
+    let pts = [], web = "";
+    for (let i = 0; i < 12; i++) pts.push(polar(i * 30 + 15, 56));
+    for (let i = 0; i < 12; i++) web += "M" + pts[i] + "L" + pts[(i + 4) % 12] + "M" + pts[i] + "L" + pts[(i + 3) % 12];
+    return '<svg viewBox="0 0 200 200" class="qb-svg"><defs>' + GOLD + "</defs>"
+      + '<circle class="qb-face" cx="100" cy="100" r="92"/><circle class="qb-rim" cx="100" cy="100" r="94" stroke-width="6.500"/><circle class="qb-rim2" cx="100" cy="100" r="88"/>'
+      + '<g class="qb-rot">' + ticks(3, 82, 86, 30, 78, "qb-tick") + nums + letters(69, 15)
+      + '<circle class="qb-web" cx="100" cy="100" r="56"/><path class="qb-web" d="' + web + '"/>'
+      + pts.map((p) => '<circle class="qb-gdot" cx="' + p[0] + '" cy="' + p[1] + '" r="1.600"/>').join("") + "</g>"
+      + '<g data-qb="needle"><path d="M100 30 107 66H100z" fill="#f4d98a"/><path d="M100 30 93 66H100z" fill="#b98a2c"/><g data-qb="mark" data-r="81">' + badge() + "</g></g>"
+      + '<circle class="qb-hub" cx="100" cy="100" r="36"/>'
+      + '<g class="qb-turn"><text class="qb-big" data-qb="turndeg" x="100" y="99">--</text><text class="qb-small" data-qb="turntxt" x="100" y="116"></text></g>'
+      + '<g class="qb-there" transform="translate(100 99)">' + miniKaaba(2.6) + "</g>"
+      + '<path class="qb-index" d="M100 16 92 -8h16z"/></svg>';
+  }
+  const svgFor = (s) => (s === "arrow" ? arrowSvg() : s === "classic" ? classicSvg() : dialSvg());
+
+  function kaabaArt() {
+    let folds = "";
+    for (let x = 58; x < 122; x += 8) folds += '<path d="M' + x + " " + (50 + (x - 52) * 0.27).toFixed(1) + 'v92" stroke="#fff" stroke-opacity=".045" stroke-width="3"/>';
+    for (let x = 130; x < 190; x += 8) folds += '<path d="M' + x + " " + (70 - (x - 124) * 0.27).toFixed(1) + 'v92" stroke="#000" stroke-opacity=".5" stroke-width="3"/>';
+    let panels = "";
+    for (let i = 0; i < 3; i++) panels += '<g transform="matrix(1 .27 0 1 ' + (60 + i * 21) + " " + (83 + i * 5.700) + ')"><rect width="13" height="9" rx="1.500" fill="none" stroke="#d9ab45" stroke-width=".9"/><text class="qb-cal qb-cal--gold" x="6.500" y="6.800">ٱللَّٰه</text></g>';
+    return '<svg class="qb-kaaba" viewBox="0 0 240 190" role="img" aria-label="The Kaaba">'
+      + '<defs><linearGradient id="qbK1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34343a"/><stop offset="1" stop-color="#121214"/></linearGradient>'
+      + '<linearGradient id="qbK2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#141417"/><stop offset="1" stop-color="#020203"/></linearGradient>'
+      + '<linearGradient id="qbKg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8a6312"/><stop offset=".3" stop-color="#f6d67a"/><stop offset=".6" stop-color="#c3922b"/><stop offset="1" stop-color="#f1cd66"/></linearGradient>'
+      + '<radialGradient id="qbKs"><stop offset="0" stop-color="#000" stop-opacity=".45"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>'
+      + '<ellipse cx="122" cy="166" rx="112" ry="22" fill="url(#qbKs)"/>'
+      /* marble base */
+      + '<path d="M45 144 124 165.500 196 146v7l-72 20-79-22z" fill="#cfc8ba"/><path d="M45 144 124 165.500v7.500L45 151z" fill="#e9e4d8"/>'
+      /* roof and two walls */
+      + '<path d="M52 50 118 33 190 52 124 70z" fill="#3a3a40" stroke="#c9a24a" stroke-width=".8"/><path d="M64 50.500 118 37 177 52 124 66z" fill="#2a2a2f"/>'
+      + '<path d="M52 50 124 70V163L52 143.500z" fill="url(#qbK1)"/><path d="M124 70 190 52V145L124 163z" fill="url(#qbK2)"/>' + folds
+      /* golden band with calligraphy */
+      + '<path d="M52 68 124 88v14L52 82z" fill="url(#qbKg)"/><path d="M124 88 190 70v14l-66 18z" fill="url(#qbKg)" opacity=".8"/>'
+      + '<path d="M52 70.500 124 90.500 190 72.500M52 79.500 124 99.500 190 81.500" fill="none" stroke="#3b2a05" stroke-width=".7"/>'
+      + '<text class="qb-cal" transform="matrix(1 .278 0 1 88 87.500)">لَا إِلٰهَ إِلَّا ٱللَّٰهُ</text>'
+      + '<text class="qb-cal" transform="matrix(1 -.273 0 1 157 89)">مُحَمَّدٌ رَسُولُ ٱللَّٰهِ</text>'
+      + '<g transform="translate(0 25)">' + panels + "</g>"
+      /* door */
+      + '<g transform="matrix(1 -.273 0 1 147 106)"><rect x="0" y="0" width="22" height="43" fill="url(#qbKg)"/><rect x="2" y="2" width="18" height="39" fill="#a97c1d"/><path d="M4 39V15q0-6 7-9 7 3 7 9v24M11 8v31M4 22h14" fill="none" stroke="#fbe39b" stroke-width="1"/><circle cx="9" cy="27" r="1" fill="#fff3c4"/><circle cx="13" cy="27" r="1" fill="#fff3c4"/></g>'
+      /* black stone in its silver frame, and edge light */
+      + '<ellipse cx="124" cy="141" rx="4.800" ry="6.400" fill="#cfd5dc" stroke="#8b929b" stroke-width="1"/><ellipse cx="124" cy="141" rx="2.400" ry="3.700" fill="#24100a"/>'
+      + '<path d="M52 50 124 70 190 52M124 70v93" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width=".8"/></svg>';
+  }
+
+  /* ---------------- the card ---------------- */
+  const VIB_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4 9v6M1 11v2M20 9v6M23 11v2"/></svg>';
+  const MAP_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6 9 4l6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>';
+  const THUMBS = [["dial", "Classic"], ["arrow", "Arrow"], ["classic", "Navigator"]];
+  function thumb(k) {
+    if (k === "dial") return '<svg viewBox="0 0 40 40" width="30" height="30"><circle class="qb-th-face" cx="20" cy="20" r="17"/>' + '<path d="M20 4 23 17 36 20 23 23 20 36 17 23 4 20 17 17z" fill="#d9a93a"/><path d="M20 7 22.500 20h-5z" fill="#f2761f"/></svg>';
+    if (k === "arrow") return '<svg viewBox="0 0 40 40" width="30" height="30"><path class="qb-th-ink" d="M20 4 33 34 20 27 7 34z"/></svg>';
+    return '<svg viewBox="0 0 40 40" width="30" height="30"><circle class="qb-th-face" cx="20" cy="20" r="17" style="stroke:#c99b34"/><circle cx="20" cy="20" r="7" fill="none" stroke="#c99b34" stroke-width="2"/><path d="M20 4 24 11h-8z" fill="#e3b33c"/></svg>';
+  }
+  function buildCard() {
+    const el = document.createElement("section");
+    el.className = "qb-card";
+    el.innerHTML = '<header class="qb-head"><div class="qb-head__l"><h3>Qibla Direction</h3><button type="button" class="qb-place" data-act="place"></button><p data-qb="info"></p></div>'
+      + '<button type="button" class="qb-glass qb-vib" data-act="vib"></button></header>'
+      + kaabaArt()
+      + '<div class="qb-stage" data-qb="stage"></div>'
+      + '<div class="qb-heading" data-qb="heading"></div>'
+      + '<div class="qb-status" data-qb="status" aria-live="polite"></div>'
+      + '<button type="button" class="qb-glass qb-enable" data-act="enable" hidden>Turn on compass</button>'
+      + '<div class="qb-thumbs">' + THUMBS.map((t) => '<button type="button" class="qb-thumb" data-style="' + t[0] + '" aria-label="' + t[1] + ' compass" title="' + t[1] + '">' + thumb(t[0]) + "</button>").join("") + "</div>"
+      + '<footer class="qb-foot"><button type="button" class="qb-glass qb-mapbtn" data-act="map">' + MAP_SVG + "<span>Map Direction</span></button></footer>";
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.style) { currentCompassStyle = prefs.style = b.dataset.style; save(); drawCompass(); return; }
+      const act = b.dataset.act;
+      if (act === "vib") {
+        prefs.vibrate = !prefs.vibrate; save(); paintVib();
+        if (prefs.vibrate) buzz([60]); else if (navigator.vibrate) navigator.vibrate(0);
+      } else if (act === "place") {
+        const open = document.querySelector('.px-root [data-px="open-loc"]');
+        if (open) open.click();
+      } else if (act === "enable") askSensor();
+      else if (act === "map") { askSensor(); openMap(); }
+    });
+    return el;
+  }
+  const q = (k) => card && card.querySelector('[data-qb="' + k + '"]');
+  function paintVib() {
+    const b = card && card.querySelector(".qb-vib");
+    if (!b) return;
+    b.setAttribute("aria-pressed", String(prefs.vibrate));
+    b.innerHTML = VIB_SVG + "<span>Vibration " + (prefs.vibrate ? "On" : "Off") + "</span>";
+  }
+  function paintPlace() {
+    if (!card) return;
+    const name = loc ? [loc.name, loc.country].filter((v, i, a) => v && a.indexOf(v) === i).join(", ") : "";
+    card.querySelector(".qb-place").innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17"><path d="M12 22s-7.500-6.500-7.500-12a7.500 7.500 0 0 1 15 0c0 5.500-7.500 12-7.500 12z" fill="#c9962e"/><circle cx="12" cy="10" r="2.800" fill="#fff"/></svg><span>' + esc(name || "Choose a location") + "</span>";
+    q("info").textContent = loc ? "Qibla " + qibla().toFixed(1) + "° (" + cardinal(qibla()) + ") from True North · " + km().toLocaleString("en-US") + " km to the Kaaba" : "";
+    if (map) buildMap();
+  }
+  function drawCompass() {
+    const stage = q("stage");
+    if (!stage) return;
+    const s = currentCompassStyle;
+    stage.className = "qb-stage qb-stage--" + s;
+    stage.innerHTML = svgFor(s);
+    card.querySelectorAll(".qb-thumb").forEach((t) => t.classList.toggle("is-sel", t.dataset.style === s));
+    render();
+  }
+
+  /* ---------------- painting the needle ---------------- */
+  function render() {
+    const h = hasSensor ? norm(shown) : 0, Q = qibla();
+    const turn = delta(Q, h);
+    const now = !!loc && hasSensor && Math.abs(turn) <= (aligned ? 7 : 4);   // 4 deg to lock on, 7 to let go
+    if (now && !aligned) buzz([250, 80, 250, 80, 400]);
+    aligned = now;
+    if (card) {
+      card.classList.toggle("is-on", aligned);
+      card.classList.toggle("has-loc", !!loc);
+      const svg = card.querySelector(".qb-stage svg");
+      if (svg) {
+        const rot = svg.querySelector(".qb-rot"), needle = svg.querySelector('[data-qb="needle"]'), mark = svg.querySelector('[data-qb="mark"]');
+        rot.setAttribute("transform", "rotate(" + (-h) + " 100 100)");
+        /* compass 1 keeps the needle inside the turning dial; 2 and 3 turn it on its own */
+        const na = needle.parentNode === rot ? Q : Q - h;
+        needle.setAttribute("transform", "rotate(" + na + " 100 100)");
+        needle.style.display = loc ? "" : "none";
+        mark.setAttribute("transform", "translate(100 " + (100 - mark.dataset.r) + ") rotate(" + (h - Q) + ")");
+        const td = svg.querySelector('[data-qb="turndeg"]');
+        if (td) {
+          td.textContent = loc ? Math.round(Math.abs(hasSensor ? turn : Q)) + "°" : "--";
+          svg.querySelector('[data-qb="turntxt"]').textContent = !loc ? "" : !hasSensor ? "from North" : turn > 0 ? "Turn right" : "Turn left";
+        }
+      }
+      q("heading").textContent = hasSensor ? Math.round(h) % 360 + "° " + cardinal(h) : "";
+      const st = q("status");
+      st.textContent = !loc ? "Waiting for your location…" : aligned ? "✓ You're facing the Qibla"
+        : hasSensor ? "Turn " + (turn > 0 ? "right " : "left ") + Math.round(Math.abs(turn)) + "°" : st.dataset.note || "Hold your phone flat and turn slowly";
+    }
+    renderMap(h, turn);
+  }
+  function buzz(pattern) {
+    if (!prefs.vibrate) return;
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignore */ }
+  }
+  function loop() {
+    raf = 0;
+    const d = delta(target, shown);
+    shown += Math.abs(d) < 0.3 ? d : d * 0.2;
+    render();
+    if (Math.abs(delta(target, shown)) > 0.01) raf = requestAnimationFrame(loop);
+  }
+
+  /* ---------------- phone sensor ---------------- */
+  function onOrient(e) {
+    let h = null;
+    if (typeof e.webkitCompassHeading === "number") h = e.webkitCompassHeading;          // iPhone
+    else if ((e.type === "deviceorientationabsolute" || e.absolute === true) && e.alpha !== null && e.alpha !== undefined) h = 360 - e.alpha;   // Android
+    if (h === null) return;                                                               // ignore readings not tied to North
+    const screenTurn = (window.screen && screen.orientation && screen.orientation.angle) || 0;
+    target = norm(h + screenTurn);
+    if (!hasSensor) { hasSensor = true; shown = target; clearTimeout(noSensorTimer); const en = card && card.querySelector(".qb-enable"); if (en) en.hidden = true; }
+    if (!raf) raf = requestAnimationFrame(loop);
+  }
+  const needsPermission = () => !!(window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === "function");
+  function listen() {
+    if (listening) return;
+    listening = true;
+    window.addEventListener("deviceorientationabsolute", onOrient, true);
+    window.addEventListener("deviceorientation", onOrient, true);
+    clearTimeout(noSensorTimer);
+    noSensorTimer = setTimeout(() => {
+      if (hasSensor || !card) return;
+      const st = q("status");
+      st.dataset.note = needsPermission() ? "Tap the button to turn on the compass." : "No compass sensor detected. The needle shows the direction with North at the top.";
+      card.querySelector(".qb-enable").hidden = !needsPermission();
+      render();
+    }, 2000);
+  }
+  function askSensor() {                                        // must run from a tap
+    if (hasSensor || !needsPermission()) return;
+    DeviceOrientationEvent.requestPermission().then((r) => {
+      if (r !== "granted" || !card) return;
+      card.querySelector(".qb-enable").hidden = true;
+      q("status").dataset.note = "";
+      stopSensor(); listen(); render();
+    }).catch(() => {});
+  }
+  function stopSensor() {
+    window.removeEventListener("deviceorientationabsolute", onOrient, true);
+    window.removeEventListener("deviceorientation", onOrient, true);
+    clearTimeout(noSensorTimer); cancelAnimationFrame(raf);
+    raf = 0; listening = false; hasSensor = false; aligned = false;
+  }
+
+  /* ---------------- map direction (OpenStreetMap tiles) ---------------- */
+  const worldPx = (lat, lon, z) => {
+    const s = 256 * Math.pow(2, z), y = Math.sin(rad(Math.max(-85, Math.min(85, lat))));
+    return [(lon + 180) / 360 * s, (0.5 - Math.log((1 + y) / (1 - y)) / (4 * Math.PI)) * s];
+  };
+  function route(a, b) {                       // points along the shortest path on the globe
+    const d = angularDist(a, b), out = [];
+    let prev = a.lon;
+    for (let i = 0; i <= 120; i++) {
+      const f = i / 120;
+      let lat = a.lat, lon = a.lon;
+      if (d > 1e-6) {
+        const A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
+        const x = A * Math.cos(rad(a.lat)) * Math.cos(rad(a.lon)) + B * Math.cos(rad(b.lat)) * Math.cos(rad(b.lon));
+        const y = A * Math.cos(rad(a.lat)) * Math.sin(rad(a.lon)) + B * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon));
+        const z = A * Math.sin(rad(a.lat)) + B * Math.sin(rad(b.lat));
+        lat = deg(Math.atan2(z, Math.hypot(x, y))); lon = deg(Math.atan2(y, x));
+      }
+      prev = prev + delta(lon, prev);          // no jump at the date line
+      out.push({ lat: lat, lon: prev });
+    }
+    return out;
+  }
+  function openMap() {
+    if (!loc) { const st = q("status"); if (st) st.textContent = "Choose a location first."; return; }
+    closeMap();
+    map = document.createElement("div");
+    map.className = "qb-map";
+    map.innerHTML = '<div class="qb-map__world"></div>'
+      + '<button type="button" class="qb-map__x" aria-label="Close map">✕</button>'
+      + '<div class="qb-map__panel"><div class="qb-map__deg"><b></b><svg viewBox="0 0 24 24" width="34" height="34"><path d="M12 2 20 21l-8-4.500L4 21z"/></svg></div><div class="qb-map__txt"></div></div>'
+      + '<a class="qb-map__by" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
+    map.querySelector(".qb-map__x").addEventListener("click", closeMap);
+    document.body.appendChild(map);
+    document.documentElement.classList.add("qb-lock");
+    buildMap();
+  }
+  function closeMap() {
+    if (map) map.remove();
+    map = null;
+    document.documentElement.classList.remove("qb-lock");
+  }
+  function buildMap() {
+    if (!map || !loc) return;
+    const W = map.clientWidth, H = map.clientHeight, pts = route(loc, KAABA);
+    const end = pts[pts.length - 1];
+    const a0 = worldPx(loc.lat, loc.lon, 0), b0 = worldPx(end.lat, end.lon, 0);
+    const room = Math.min(W * 0.4, H * 0.3);                        // the Kaaba stays on screen at any heading
+    const zf = Math.max(0.6, Math.min(16, Math.log2(room / Math.max(1e-9, Math.hypot(b0[0] - a0[0], b0[1] - a0[1])))));
+    const z = Math.max(0, Math.floor(zf)), k = Math.pow(2, zf - z), n = Math.pow(2, z);
+    const me = worldPx(loc.lat, loc.lon, z);
+    const R = Math.hypot(W, H) / 2 / k;
+    let tiles = "";
+    for (let ty = Math.max(0, Math.floor((me[1] - R) / 256)); ty <= Math.min(n - 1, Math.floor((me[1] + R) / 256)); ty++) {
+      for (let tx = Math.floor((me[0] - R) / 256); tx <= Math.floor((me[0] + R) / 256); tx++) {
+        const wx = ((tx % n) + n) % n;
+        tiles += '<img alt="" draggable="false" src="https://tile.openstreetmap.org/' + z + "/" + wx + "/" + ty + '.png" style="left:' + ((tx * 256 - me[0]) * k).toFixed(1) + "px;top:" + ((ty * 256 - me[1]) * k).toFixed(1) + "px;width:" + (256 * k + 0.6).toFixed(1) + "px;height:" + (256 * k + 0.6).toFixed(1) + 'px">';
+      }
+    }
+    const line = pts.map((p) => { const w = worldPx(p.lat, p.lon, z); return ((w[0] - me[0]) * k).toFixed(1) + "," + ((w[1] - me[1]) * k).toFixed(1); });
+    const last = line[line.length - 1];
+    map.querySelector(".qb-map__world").innerHTML = '<div class="qb-map__tiles">' + tiles + "</div>"
+      + '<svg class="qb-map__over" width="1" height="1"><polyline class="qb-map__dots" points="' + line.join(" ") + '"/>'
+      + '<g transform="translate(' + last + ')"><g class="qb-map__up"><path d="M0 0C-12-14-20-22-20-33a20 20 0 0 1 40 0C20-22 12-14 0 0z" fill="#9fdc8c" stroke="#2f7a3a" stroke-width="1.500"/><circle cy="-33" r="13" fill="#fff"/><g transform="translate(0 -33)">' + miniKaaba(1.05) + "</g></g></g>"
+      + '<g class="qb-map__me"><g class="qb-map__up"><ellipse rx="22" ry="8" fill="none" stroke-width="3"/><ellipse rx="12" ry="4" fill="none" stroke-width="2.500"/><path class="qb-map__pin" d="M0 0C-9-12-15-18-15-27a15 15 0 0 1 30 0C15-18 9-12 0 0z"/><circle cy="-27" r="5.500" fill="#c9c9c9"/></g></g></svg>';
+    render();
+  }
+  function renderMap(h, turn) {
+    if (!map) return;
+    map.classList.toggle("is-on", aligned);
+    map.querySelector(".qb-map__world").style.transform = "rotate(" + (-h) + "deg)";
+    map.querySelectorAll(".qb-map__up").forEach((g) => g.setAttribute("transform", "rotate(" + h + ")"));
+    map.querySelector(".qb-map__deg b").textContent = (hasSensor ? h : qibla()).toFixed(1) + "°";
+    map.querySelector(".qb-map__deg svg").style.transform = "rotate(" + (hasSensor ? turn : qibla()) + "deg)";
+    const side = turn > 0 ? "Right" : "Left";
+    map.querySelector(".qb-map__txt").textContent = !hasSensor ? "Qibla direction from North" : aligned ? "You're facing the Qibla" : Math.abs(turn) < 25 ? "Turn Slightly " + side : "Turn " + side;
+  }
+
+  /* ---------------- mount on the Direction page ---------------- */
+  function unmount() { stopSensor(); closeMap(); card = null; }
+  function mount() {
+    if (!/^#\/direction/.test(location.hash)) return;
+    const view = document.getElementById("view");
+    const grid = view && view.querySelector(".settings-grid");
+    if (!grid || !grid.querySelector(".px-root") || grid.querySelector(".qb-card")) return;
+    const old = grid.querySelector("#compass-display-container");
+    unmount();
+    card = buildCard();
+    const oldCard = old && old.closest(".settings-card");
+    if (oldCard) oldCard.replaceWith(card); else grid.appendChild(card);
+    loc = window.__pxLoc || loc;
+    paintVib(); paintPlace(); drawCompass();
+    listen();
+  }
+  window.addEventListener("px:loc", () => {
+    const l = window.__pxLoc;
+    const same = l && loc && l.lat === loc.lat && l.lon === loc.lon && l.name === loc.name && l.country === loc.country;
+    if (same || (!l && !loc)) return;
+    loc = l;
+    paintPlace(); render();
+  });
+  new MutationObserver(() => { mount(); }).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  window.addEventListener("hashchange", () => {
+    if (!/^#\/direction/.test(location.hash)) unmount(); else setTimeout(mount, 80);
+  });
   mount();
 })();
 
