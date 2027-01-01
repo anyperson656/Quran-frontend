@@ -2973,3 +2973,15 @@ body:has(.qb-card) *, body:has(.qb-card) *::before, body:has(.qb-card) *::after{
 .qb-stage, .qb-card.is-on .qb-stage{ box-shadow: none !important; }
 .qb-stage{ will-change: transform; transform: translateZ(0); }
 .qb-kaaba{ will-change: transform; transform: translateZ(0); }
+/* white rim outline, light theme, compass 1 and 3 only */
+.qb-stage--dial, .qb-stage--classic{ position: relative; }
+.qb-stage--dial::before, .qb-stage--dial::after,
+.qb-stage--classic::before, .qb-stage--classic::after{
+  content: ""; position: absolute; border-radius: 50%; pointer-events: none; border: 1px solid rgba(0,0,0,.4);
+}
+.qb-stage--dial::before{ inset: 1.6%; }
+.qb-stage--dial::after{ inset: 5.4%; }
+.qb-stage--classic::before{ inset: 1.4%; }
+.qb-stage--classic::after{ inset: 4.6%; }
+[data-theme="dark"] .qb-stage--dial::before, [data-theme="dark"] .qb-stage--dial::after,
+[data-theme="dark"] .qb-stage--classic::before, [data-theme="dark"] .qb-stage--classic::after{ display: none; }
