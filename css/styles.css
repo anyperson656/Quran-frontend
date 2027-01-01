@@ -2986,5 +2986,5 @@ body:has(.qb-card) *, body:has(.qb-card) *::before, body:has(.qb-card) *::after{
 [data-theme="dark"] .qb-stage--dial::before, [data-theme="dark"] .qb-stage--dial::after,
 [data-theme="dark"] .qb-stage--classic::before, [data-theme="dark"] .qb-stage--classic::after{ display: none; }
 /* milky white rim, light theme, compass 1 and 3 only */
-.qb-stage--dial, .qb-stage--classic{ --qb-rim: #f1ece0; }
+.qb-stage--dial, .qb-stage--classic{ --qb-rim: #e9e0cc; }
 [data-theme="dark"] .qb-stage--dial, [data-theme="dark"] .qb-stage--classic{ --qb-rim: #050505; }
