@@ -10585,10 +10585,12 @@ function openLanguageModal() {
           svg.querySelector('[data-qb="turntxt"]').textContent = !loc ? "" : !hasSensor ? "from North" : turn > 0 ? "Turn right" : "Turn left";
         }
       }
-      q("heading").textContent = hasSensor ? Math.round(h) % 360 + "° " + cardinal(h) : "";
+      const hd = hasSensor ? Math.round(h) % 360 + "° " + cardinal(h) : "";
+       if (q("heading").textContent !== hd) q("heading").textContent = hd;
       const st = q("status");
-      st.textContent = !loc ? "Waiting for your location…" : aligned ? "✓ You're facing the Qibla"
-        : hasSensor ? "Turn " + (turn > 0 ? "right " : "left ") + Math.round(Math.abs(turn)) + "°" : st.dataset.note || "Hold your phone flat and turn slowly";
+       const stx = !loc ? "Waiting for your location…" : aligned ? "✓ You're facing the Qibla"
+         : hasSensor ? "Turn " + (turn > 0 ? "right " : "left ") + Math.round(Math.abs(turn)) + "°" : st.dataset.note || "Hold your phone flat and turn slowly";
+       if (st.textContent !== stx) st.textContent = stx;
     }
     renderMap(h, turn);
   }
@@ -10612,6 +10614,7 @@ function openLanguageModal() {
     if (h === null) return;                                                               // ignore readings not tied to North
     const screenTurn = (window.screen && screen.orientation && screen.orientation.angle) || 0;
     target = norm(h + screenTurn);
+    if (hasSensor && !raf && Math.abs(delta(target, shown)) < 0.7) return;
     if (!hasSensor) { hasSensor = true; shown = target; clearTimeout(noSensorTimer); const en = card && card.querySelector(".qb-enable"); if (en) en.hidden = true; }
     if (!raf) raf = requestAnimationFrame(loop);
   }

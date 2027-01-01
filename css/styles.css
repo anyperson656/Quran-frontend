@@ -2853,6 +2853,7 @@ html.px-lock{ overflow: hidden; }
 [data-theme="dark"] .px-bell.is-on{ background: #5a4a22 !important; border-color: #8f7432 !important; color: #ffd98a !important; }
 
 
+
 /* =====================================================================
    QIBLA CARD (new)  -  every selector starts with .qb-
    Append at the very END of styles.css
@@ -2881,7 +2882,7 @@ html.qb-lock{ overflow: hidden; }
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 14px; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: .82rem; font-weight: 700; color: var(--ink); white-space: nowrap;
   background: linear-gradient(180deg, rgba(255,255,255,.85), rgba(255,255,255,.4)); border: 1px solid rgba(120,110,90,.22);
-  box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(0,0,0,.1); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(0,0,0,.1);
   -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
 }
 [data-theme="dark"] .qb-glass{ background: linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,.07)); border-color: rgba(255,255,255,.26); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 4px 12px rgba(0,0,0,.3); }
@@ -2897,9 +2898,9 @@ html.qb-lock{ overflow: hidden; }
 .qb-svg{ display: block; width: 100%; height: 100%; overflow: visible; font-family: var(--serif); }
 .qb-svg text{ text-anchor: middle; dominant-baseline: central; }
 .qb-face{ fill: var(--qb-face); }
-.qb-rim{ fill: none; stroke: var(--qb-rim); filter: drop-shadow(0 0 1px rgba(0,0,0,.45)) drop-shadow(0 6px 8px rgba(0,0,0,.28)); transition: stroke .25s; }
+.qb-rim{ fill: none; stroke: var(--qb-rim); }
 .qb-rim2{ fill: none; stroke: #c99b34; stroke-width: 2.2; }
-.is-on .qb-rim{ stroke: url(#qbGold); filter: drop-shadow(0 0 7px rgba(255,196,60,.95)) drop-shadow(0 0 18px rgba(255,196,60,.55)); }
+.is-on .qb-rim{ stroke: url(#qbGold); }
 .is-on .qb-rim2{ stroke: #ffe08a; }
 .qb-line{ fill: none; stroke: var(--qb-line); stroke-width: .9; }
 .qb-tick{ fill: none; stroke: var(--qb-ink); stroke-opacity: .5; stroke-width: .7; }
@@ -2932,7 +2933,6 @@ html.qb-lock{ overflow: hidden; }
 .qb-arrow-l{ fill: var(--qb-tool); transition: fill .25s; }
 .qb-arrow-r{ fill: var(--qb-tool); opacity: .72; transition: fill .25s; }
 .qb-arrow-e{ fill: none; stroke: url(#qbGold); stroke-width: 2; stroke-linejoin: round; }
-.qb-stage--arrow svg{ filter: drop-shadow(0 5px 6px rgba(0,0,0,.18)); }
 .is-on .qb-arrow-l{ fill: #7a4a21; }
 .is-on .qb-arrow-r{ fill: #a86f3d; opacity: 1; }
 .is-on .qb-halo{ stroke: #8b5a2b; stroke-opacity: .55; }
@@ -2944,7 +2944,7 @@ html.qb-lock{ overflow: hidden; }
 .qb-thumbs{ display: flex; justify-content: center; gap: 10px; }
 .qb-thumb{ width: 52px; height: 52px; padding: 0; border-radius: 14px; display: flex; align-items: center; justify-content: center; cursor: pointer; background: transparent; border: 2px solid var(--border); -webkit-tap-highlight-color: transparent; }
 .qb-thumb.is-sel{ border-color: #d99a1c; }
-.qb-th-face{ fill: var(--qb-face); stroke: var(--qb-rim); stroke-width: 3; filter: drop-shadow(0 0 1px rgba(0,0,0,.4)); }
+.qb-th-face{ fill: var(--qb-face); stroke: var(--qb-rim); stroke-width: 3; }
 .qb-th-ink{ fill: var(--qb-tool); }
 .qb-foot{ display: flex; justify-content: flex-start; margin-top: 14px; }
 
@@ -2967,3 +2967,9 @@ html.qb-lock{ overflow: hidden; }
 .qb-map.is-on .qb-map__panel{ background: rgba(122,74,33,.94); border-color: #ffe08a; }
 .qb-map.is-on .qb-map__deg path{ fill: #ffe08a; }
 .qb-map__by{ position: absolute; right: 8px; bottom: calc(6px + env(safe-area-inset-bottom, 0px)); padding: 1px 6px; border-radius: 6px; font-size: .68rem; color: #222; background: rgba(255,255,255,.8); text-decoration: none; }
+/* QIBLA GLITCH FIX v3 */
+.qb-card, .qb-card *{ filter: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+body:has(.qb-card) *, body:has(.qb-card) *::before, body:has(.qb-card) *::after{ -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.qb-stage, .qb-card.is-on .qb-stage{ box-shadow: none !important; }
+.qb-stage{ will-change: transform; transform: translateZ(0); }
+.qb-kaaba{ will-change: transform; transform: translateZ(0); }
