@@ -216,6 +216,8 @@ export const store = {
 
   getNormalReciter: () => read("quran.normal_reciter", "maher_almuaiqly"),
   setNormalReciter: (v) => write("quran.normal_reciter", v),
+  getTransAudio: () => read("quran.transAudio", ""),
+  setTransAudio: (v) => write("quran.transAudio", v),
 
   getGuestProgress: () => read(KEYS.progress, null),
   setGuestProgress: (v) => write(KEYS.progress, v),

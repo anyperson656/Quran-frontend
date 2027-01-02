@@ -2,6 +2,21 @@ import { store } from "./storage.js";
 
 const DEFAULT_RECITER = { id: "maher_almuaiqly", name: "Maher Al-Muaiqly", surahServer: "https://server12.mp3quran.net/maher/" };
 const pad3 = (n) => String(n).padStart(3, "0");
+/* Translation recitations (played after each ayah when its switch is on) */
+export const TRANS_AUDIO = [
+  { id: "en_walk", name: "Ibrahim Walk", sub: "English translation", folder: "English/Sahih_Intnl_Ibrahim_Walk_192kbps" },
+  { id: "ur_shamshad", name: "Shamshad Ali Khan", sub: "Urdu translation", folder: "translations/urdu_shamshad_ali_khan_46kbps" },
+  { id: "ur_farhat", name: "Farhat Hashmi", sub: "Urdu word-for-word translation", folder: "translations/urdu_farhat_hashmi" },
+  { id: "fa_hedayatfar", name: "Hedayatfar (Fooladvand)", sub: "Persian translation", folder: "translations/Fooladvand_Hedayatfar_40Kbps" },
+  { id: "fa_kabiri", name: "Kabiri (Makarem)", sub: "Persian translation", folder: "translations/Makarem_Kabiri_16Kbps" },
+  { id: "az_balayev", name: "Balayev", sub: "Azerbaijani translation", folder: "translations/azerbaijani/balayev" },
+  { id: "bs_korkut", name: "Besim Korkut", sub: "Bosnian translation", folder: "translations/besim_korkut_ajet_po_ajet" },
+];
+export function transAudioFolder() {
+  const id = store.getTransAudio();
+  const t = TRANS_AUDIO.find((x) => x.id === id);
+  return t ? t.folder : null;
+}
 
 function fmtTime(sec) {
   if (!isFinite(sec) || sec < 0) return "0:00";
@@ -36,6 +51,10 @@ export class Player {
       else this._emit();
     });
     this.audio.addEventListener("error", () => {
+      if (this._chain && this._chain.step === "translation") {   // missing translation clip: skip it
+        this._chain.step = "skip";
+        if (this._advanceChain()) return;
+      }
       if (this.currentSurah !== null) {
         this._emit({ error: "Unable to load this recitation. Please check your internet connection." });
       }
@@ -71,12 +90,12 @@ export class Player {
 
   _directUrl(n) {
     const r = this.reciter;
-    return r.surahServer ? `${r.surahServer}${pad3(n)}.mp3` : null;
+    return r.surahServer && !transAudioFolder() ? `${r.surahServer}${pad3(n)}.mp3` : null;
   }
 
   _chainUrl() {
     const c = this._chain, r = this.loadedReciter;
-    const folder = c.step === "translation" ? r.translationFolder : r.folder;
+    const folder = c.step === "translation" ? transAudioFolder() : r.folder;
     return `https://everyayah.com/data/${folder}/${pad3(c.surah)}${pad3(c.ayah)}.mp3`;
   }
 
@@ -88,7 +107,7 @@ export class Player {
 
   _advanceChain() {
     const c = this._chain, r = this.loadedReciter;
-    if (c.step === "arabic" && r.translationFolder) {
+    if (c.step === "arabic" && transAudioFolder()) {
       c.step = "translation";
       this._playChainClip();
       return true;

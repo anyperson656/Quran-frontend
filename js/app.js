@@ -1,6 +1,6 @@
 import { store } from "./storage.js";
 import { api } from "./api.js";
-import { Player } from "./player.js";
+import { Player, TRANS_AUDIO, transAudioFolder } from "./player.js";
 import { t as i18nT } from "./i18n.js";
 const t = i18nT || window.t || ((key, fallback) => fallback || key);
 /* =====================================================
@@ -879,11 +879,10 @@ function renderParaGrid() {
    Saved under its own key: "quran.normal_reciter"
    ===================================================== */
 const NORMAL_RECITERS = [
-  { id: "maher_almuaiqly", name: "Maher Al-Muaiqly", sub: "Default", folder: "MaherAlMuaiqly128kbps", surahServer: "https://server12.mp3quran.net/maher/" },
-  { id: "yasser_aldosari", name: "Sheikh Yasser Al-Dosari", sub: "", folder: "Yasser_Ad-Dussary_128kbps", surahServer: "https://server11.mp3quran.net/yasser/" },
-  { id: "urdu_arabic_shamshad", name: "Mishary Alafasy + Shamshad Ali Khan", sub: "Arabic + Urdu translation", folder: "Alafasy_128kbps", translationFolder: "translations/urdu_shamshad_ali_khan_46kbps" },
-  { id: "english_arabic_ibrahim", name: "Mishary Alafasy + Ibrahim Walk", sub: "Arabic + English translation", folder: "Alafasy_128kbps", translationFolder: "English/Sahih_Intnl_Ibrahim_Walk_192kbps" },
+  { id: "maher_almuaiqly", name: "Maher Al-Muaiqly", sub: "Default", folder: "MaherAlMuaiqly128kbps" },
+  { id: "yasser_aldosari", name: "Sheikh Yasser Al-Dosari", sub: "", folder: "Yasser_Ad-Dussary_128kbps" },
   { id: "sudais", name: "Abdul Rahman Al-Sudais", sub: "", folder: "Abdurrahmaan_As-Sudais_192kbps" },
+  { id: "saud_alshuraim",        name: "Saud Al-Shuraim",                           sub: "",                           folder: "Saood_ash-Shuraym_128kbps" },
   { id: "saad_alghamdi", name: "Saad Al-Ghamdi", sub: "", folder: "Ghamadi_40kbps" },
   { id: "abubakr_alshatri", name: "Abu Bakr Al-Shatri", sub: "", folder: "Abu_Bakr_Ash-Shaatree_128kbps" },
   { id: "nasser_alqatami", name: "Nasser Al Qatami", sub: "", folder: "Nasser_Alqatami_128kbps" },
@@ -893,8 +892,117 @@ const NORMAL_RECITERS = [
   { id: "husary", name: "Mahmoud Khalil Al-Husary", sub: "", folder: "Husary_128kbps" },
   { id: "alafasy", name: "Mishary Rashid Alafasy", sub: "", folder: "Alafasy_128kbps" },
   { id: "abdul_basit_mujawwad", name: "Abdul Basit Abdul Samad", sub: "", folder: "Abdul_Basit_Mujawwad_128kbps" },
-  { id: "saud_alshuraim", name: "Saud Al-Shuraim", sub: "", folder: "Saood_ash-Shuraym_128kbps" },
+  { id: "abdul_basit_murattal",  name: "Abdul Basit Abdul Samad",   sub: "Murattal",            folder: "Abdul_Basit_Murattal_192kbps" },
+  { id: "minshawi_mujawwad",     name: "Mohamed Siddiq El-Minshawi", sub: "Mujawwad",            folder: "Minshawy_Mujawwad_192kbps" },
+  { id: "husary_mujawwad",       name: "Mahmoud Khalil Al-Husary",   sub: "Mujawwad",            folder: "Husary_128kbps_Mujawwad" },
+  { id: "husary_muallim",        name: "Mahmoud Khalil Al-Husary",   sub: "Muallim (teaching)",  folder: "Husary_Muallim_128kbps" },
+  { id: "aziz_alili",            name: "Aziz Alili",                 sub: "",                    folder: "aziz_alili_128kbps" },
+  { id: "karim_mansoori",        name: "Karim Mansoori",             sub: "",                    folder: "Karim_Mansoori_40kbps" },
+  { id: "parhizgar",             name: "Parhizgar",                  sub: "",                    folder: "Parhizgar_48kbps" },
+  { id: "warsh_ibrahim_dosary",  name: "Ibrahim Al-Dosary",          sub: "Warsh",               folder: "warsh_ibrahim_aldosary_128kbps" },
+  { id: "warsh_yassin_jazaery",  name: "Yassin Al-Jazaery",          sub: "Warsh",               folder: "warsh_yassin_al_jazaery_64kbps" },
+  { id: "abdullah_matrood",   name: "Abdullah Al-Mattrod",    sub: "", folder: "Abdullah_Matroud_128kbps" },
+  { id: "abdullah_juhany",    name: "Abdullah Al-Johany",     sub: "", folder: "Abdullaah_3awwaad_Al-Juhaynee_128kbps" },
+  { id: "ali_jaber",          name: "Ali Jaber",              sub: "", folder: "Ali_Jaber_64kbps" },
+  { id: "muhammad_ayub",      name: "Muhammad Ayub",          sub: "", folder: "Muhammad_Ayyoub_128kbps" },
+  { id: "ali_hudhaify",       name: "Ali Al-Hudhaify",        sub: "", folder: "Hudhaify_128kbps" },
+  { id: "khaled_qahtani",     name: "Khaled Al-Qahtani",      sub: "", folder: "Khaalid_Abdullaah_al-Qahtaanee_192kbps" },
+  { id: "nabil_rifai",        name: "Nabil Al-Rifai",         sub: "", folder: "Nabil_Rifa3i_48kbps" },
+  { id: "mahmoud_banna",      name: "Mahmoud Ali Al-Banna",   sub: "", folder: "mahmoud_ali_al_banna_32kbps" },
+  { id: "fares_abbad",        name: "Fares Abbad",            sub: "", folder: "Fares_Abbad_64kbps" },
+  { id: "ayman_suwaid",       name: "Ayman Rushdi Suwaid",    sub: "", folder: "Ayman_Sowaid_64kbps" },
+  { id: "salah_bukhatir",     name: "Salah Bukhatir",         sub: "", folder: "Salaah_AbdulRahman_Bukhatir_128kbps" },
+  { id: "khalifa_tunaiji",    name: "Khalifa Al Taniji",      sub: "", folder: "khalefa_al_tunaiji_64kbps" },
+  { id: "abdullah_basfar",    name: "Abdullah Basfer",        sub: "", folder: "Abdullah_Basfar_192kbps" },
+  { id: "ali_hajjaj",         name: "Ali Hajjaj Alsouasi",    sub: "", folder: "Ali_Hajjaj_AlSuesy_128kbps" },
+  { id: "tablawy",            name: "Mohammad Al-Tablawy",    sub: "", folder: "Mohammad_al_Tablaway_128kbps" },
+  { id: "muhammad_jibreel",   name: "Mohammed Jibreel",       sub: "", folder: "Muhammad_Jibreel_128kbps" },
+  { id: "yaser_salamah",      name: "Yasser Salamah",         sub: "", folder: "Yaser_Salamah_128kbps" },
+  { id: "sahl_yassin",        name: "Sahl Yassin",            sub: "", folder: "Sahl_Yassin_128kbps" },
+  { id: "salah_budair",       name: "Salah Albudair",         sub: "", folder: "Salah_Al_Budair_128kbps" },
+  { id: "muhsin_qasim",       name: "Abdulmohsen Al-Qasim",   sub: "", folder: "Muhsin_Al_Qasim_192kbps" },
+  { id: "ibrahim_akhdar",     name: "Ibrahim Al-Akdar",       sub: "", folder: "Ibrahim_Akhdar_32kbps" },
+  { id: "akram_alaqimy",      name: "Akram Alalaqmi",         sub: "", folder: "Akram_AlAlaqimy_128kbps" },
+  { id: "ahmad_nuaina",       name: "Ahmad Nuaina",           sub: "", folder: "Ahmed_Neana_128kbps" },
+  { id: "muhammad_abdulkareem", name: "Mohammad Abdullkarem", sub: "", folder: "Muhammad_AbdulKareem_128kbps" },
 ];
+
+const RECITER_PIC = { abdul_basit_mujawwad: "abdul_basit", abdul_basit_murattal: "abdul_basit", minshawi_mujawwad: "minshawi", husary_mujawwad: "husary", husary_muallim: "husary" };
+function reciterAvatar(r) {
+  if (r.translationFolder) return "";
+  const ini = r.name.replace(/^Sheikh\s+/i, "").split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  const pic = RECITER_PIC[r.id] || r.id;
+  return `<span class="reciter-option__pic"><b>${ini}</b><img src="assets/reciters/${pic}.jpg" alt="" loading="lazy" onerror="if(this.dataset.f){this.remove()}else{this.dataset.f=1;this.src='assets/reciters/default.jpg'}"></span>`;
+}
+
+function transAudioHtml() {
+  const cur = store.getTransAudio();
+  return `<div class="tr-group">
+    <div class="tr-head">Translation recitation<span>Plays after each ayah. Only one can be on.</span></div>
+    ${TRANS_AUDIO.map((t) => `
+    <div class="reciter-option tr-row" data-tr="${t.id}">
+      <button type="button" class="sv-switch" role="switch" aria-checked="${t.id === cur}" aria-label="${t.name}"><span class="sv-knob"></span></button>
+      <span class="reciter-option__text">
+        <span class="reciter-option__name">${t.name}</span>
+        <span class="reciter-option__sub">${t.sub}</span>
+      </span>
+    </div>`).join("")}
+    <div class="tr-head tr-head--2">Reciters</div>
+  </div>`;
+}
+
+function wireTransAudio(root) {
+  const rows = root.querySelectorAll(".tr-row");
+  const apply = (id, on) => {
+    const cur = store.getTransAudio();
+    if (!on && cur !== id) return;
+    const next = on ? id : "";
+    if (cur !== next) {
+      store.setTransAudio(next);
+      const t = TRANS_AUDIO.find((x) => x.id === next);
+      toast(t ? `Translation recitation: ${t.name}` : "Translation recitation off", "success");
+    }
+    rows.forEach((r) => r.querySelector(".sv-switch").setAttribute("aria-checked", String(r.dataset.tr === next)));
+  };
+  rows.forEach((row) => {
+    const id = row.dataset.tr;
+    const swEl = row.querySelector(".sv-switch");
+    const isOn = () => swEl.getAttribute("aria-checked") === "true";
+    row.addEventListener("click", (e) => { e.stopPropagation(); apply(id, !isOn()); });
+    swEl.addEventListener("click", (e) => { e.stopPropagation(); });
+
+    // same tap-or-slide behaviour as the switches in the Share popup
+    let pid = null, x0 = 0, p0 = 0, p = 0, moved = false, travel = 20;
+    swEl.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      pid = e.pointerId; swEl.setPointerCapture(pid);
+      travel = Math.max(10, swEl.offsetWidth - 48);
+      x0 = e.clientX; p0 = isOn() ? 1 : 0; p = p0; moved = false;
+      swEl.classList.add("is-press");
+    });
+    swEl.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== pid) return;
+      const dx = e.clientX - x0;
+      if (Math.abs(dx) > 3) moved = true;
+      if (!moved) return;
+      p = Math.min(1, Math.max(0, p0 + dx / travel));
+      swEl.classList.add("is-drag");
+      swEl.style.setProperty("--p", p);
+    });
+    const end = (e, cancelled) => {
+      if (e.pointerId !== pid) return;
+      pid = null;
+      const next = cancelled ? p0 === 1 : moved ? p > 0.5 : p0 !== 1;
+      swEl.classList.remove("is-press");
+      if (moved) { swEl.classList.remove("is-drag"); void swEl.offsetWidth; }
+      apply(id, next);
+      swEl.style.removeProperty("--p");
+    };
+    swEl.addEventListener("pointerup", (e) => end(e, false));
+    swEl.addEventListener("pointercancel", (e) => end(e, true));
+    swEl.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); apply(id, !isOn()); } });
+  });
+}
 
 function getNormalReciter() {
   const id = store.getNormalReciter();
@@ -913,9 +1021,11 @@ function openNormalReciterModal() {
       <h2>Choose Reciter</h2>
       <p class="modal-sub">Applies to every surah and parah.</p>
       <div class="reciter-list">
-        ${NORMAL_RECITERS.map((r) => `
+       ${transAudioHtml()}
+      ${NORMAL_RECITERS.map((r) => `
           <button type="button" class="reciter-option ${r.id === activeId ? "is-active" : ""}" data-reciter="${r.id}" aria-pressed="${r.id === activeId}">
-            <span class="reciter-option__text">
+            ${reciterAvatar(r)}
+          <span class="reciter-option__text">
               <span class="reciter-option__name">${r.name}</span>
               ${r.sub ? `<span class="reciter-option__sub">${r.sub}</span>` : ""}
             </span>
@@ -925,6 +1035,7 @@ function openNormalReciterModal() {
     </div>
   `;
   document.body.appendChild(overlay);
+  wireTransAudio(overlay);
 
   const onKey = (e) => { if (e.key === "Escape") close(); };
   const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
@@ -1883,21 +1994,8 @@ export function getReciterAudioUrl(surahNumber, ayahNumber = null) {
 const RECITERS = [
   { id: "maher_almuaiqly",       name: "Maher Al-Muaiqly",                          sub: "Default",                    folder: "MaherAlMuaiqly128kbps" },
   { id: "yasser_aldosari",       name: "Sheikh Yasser Al-Dosari",                   sub: "",                           folder: "Yasser_Ad-Dussary_128kbps" },
-  { 
-    id: "urdu_arabic_shamshad", 
-    name: "Mishary Alafasy + Shamshad Ali Khan", 
-    sub: "Arabic + Urdu translation", 
-    folder: "Alafasy_128kbps", 
-    translationFolder: "translations/urdu_shamshad_ali_khan_46kbps" 
-  },
-  { 
-    id: "english_arabic_ibrahim", 
-    name: "Mishary Alafasy + Ibrahim Walk", 
-    sub: "Arabic + English translation", 
-    folder: "Alafasy_128kbps", 
-    translationFolder: "English/Sahih_Intnl_Ibrahim_Walk_192kbps" 
-  },
   { id: "sudais",                name: "Abdul Rahman Al-Sudais",                    sub: "",                           folder: "Abdurrahmaan_As-Sudais_192kbps" },
+  { id: "saud_alshuraim",        name: "Saud Al-Shuraim",                           sub: "",                           folder: "Saood_ash-Shuraym_128kbps" },
   { id: "saad_alghamdi",         name: "Saad Al-Ghamdi",                            sub: "",                           folder: "Ghamadi_40kbps" },
   { id: "abubakr_alshatri",      name: "Abu Bakr Al-Shatri",                        sub: "",                           folder: "Abu_Bakr_Ash-Shaatree_128kbps" },
   { id: "nasser_alqatami",       name: "Nasser Al Qatami",                          sub: "",                           folder: "Nasser_Alqatami_128kbps" },
@@ -1907,7 +2005,39 @@ const RECITERS = [
   { id: "husary",                name: "Mahmoud Khalil Al-Husary",                  sub: "",                           folder: "Husary_128kbps" },
   { id: "alafasy",               name: "Mishary Rashid Alafasy",                    sub: "",                           folder: "Alafasy_128kbps" },
   { id: "abdul_basit_mujawwad", name: "Abdul Basit Abdul Samad",                    sub: "",                   folder: "Abdul_Basit_Mujawwad_128kbps" },
-  { id: "saud_alshuraim",        name: "Saud Al-Shuraim",                           sub: "",                           folder: "Saood_ash-Shuraym_128kbps" },
+  { id: "abdul_basit_murattal",  name: "Abdul Basit Abdul Samad",   sub: "Murattal",            folder: "Abdul_Basit_Murattal_192kbps" },
+  { id: "minshawi_mujawwad",     name: "Mohamed Siddiq El-Minshawi", sub: "Mujawwad",            folder: "Minshawy_Mujawwad_192kbps" },
+  { id: "husary_mujawwad",       name: "Mahmoud Khalil Al-Husary",   sub: "Mujawwad",            folder: "Husary_128kbps_Mujawwad" },
+  { id: "husary_muallim",        name: "Mahmoud Khalil Al-Husary",   sub: "Muallim (teaching)",  folder: "Husary_Muallim_128kbps" },
+  { id: "aziz_alili",            name: "Aziz Alili",                 sub: "",                    folder: "aziz_alili_128kbps" },
+  { id: "karim_mansoori",        name: "Karim Mansoori",             sub: "",                    folder: "Karim_Mansoori_40kbps" },
+  { id: "parhizgar",             name: "Parhizgar",                  sub: "",                    folder: "Parhizgar_48kbps" },
+  { id: "warsh_ibrahim_dosary",  name: "Ibrahim Al-Dosary",          sub: "Warsh",               folder: "warsh_ibrahim_aldosary_128kbps" },
+  { id: "warsh_yassin_jazaery",  name: "Yassin Al-Jazaery",          sub: "Warsh",               folder: "warsh_yassin_al_jazaery_64kbps" },
+  { id: "abdullah_matrood",   name: "Abdullah Al-Mattrod",    sub: "", folder: "Abdullah_Matroud_128kbps" },
+  { id: "abdullah_juhany",    name: "Abdullah Al-Johany",     sub: "", folder: "Abdullaah_3awwaad_Al-Juhaynee_128kbps" },
+  { id: "ali_jaber",          name: "Ali Jaber",              sub: "", folder: "Ali_Jaber_64kbps" },
+  { id: "muhammad_ayub",      name: "Muhammad Ayub",          sub: "", folder: "Muhammad_Ayyoub_128kbps" },
+  { id: "ali_hudhaify",       name: "Ali Al-Hudhaify",        sub: "", folder: "Hudhaify_128kbps" },
+  { id: "khaled_qahtani",     name: "Khaled Al-Qahtani",      sub: "", folder: "Khaalid_Abdullaah_al-Qahtaanee_192kbps" },
+  { id: "nabil_rifai",        name: "Nabil Al-Rifai",         sub: "", folder: "Nabil_Rifa3i_48kbps" },
+  { id: "mahmoud_banna",      name: "Mahmoud Ali Al-Banna",   sub: "", folder: "mahmoud_ali_al_banna_32kbps" },
+  { id: "fares_abbad",        name: "Fares Abbad",            sub: "", folder: "Fares_Abbad_64kbps" },
+  { id: "ayman_suwaid",       name: "Ayman Rushdi Suwaid",    sub: "", folder: "Ayman_Sowaid_64kbps" },
+  { id: "salah_bukhatir",     name: "Salah Bukhatir",         sub: "", folder: "Salaah_AbdulRahman_Bukhatir_128kbps" },
+  { id: "khalifa_tunaiji",    name: "Khalifa Al Taniji",      sub: "", folder: "khalefa_al_tunaiji_64kbps" },
+  { id: "abdullah_basfar",    name: "Abdullah Basfer",        sub: "", folder: "Abdullah_Basfar_192kbps" },
+  { id: "ali_hajjaj",         name: "Ali Hajjaj Alsouasi",    sub: "", folder: "Ali_Hajjaj_AlSuesy_128kbps" },
+  { id: "tablawy",            name: "Mohammad Al-Tablawy",    sub: "", folder: "Mohammad_al_Tablaway_128kbps" },
+  { id: "muhammad_jibreel",   name: "Mohammed Jibreel",       sub: "", folder: "Muhammad_Jibreel_128kbps" },
+  { id: "yaser_salamah",      name: "Yasser Salamah",         sub: "", folder: "Yaser_Salamah_128kbps" },
+  { id: "sahl_yassin",        name: "Sahl Yassin",            sub: "", folder: "Sahl_Yassin_128kbps" },
+  { id: "salah_budair",       name: "Salah Albudair",         sub: "", folder: "Salah_Al_Budair_128kbps" },
+  { id: "muhsin_qasim",       name: "Abdulmohsen Al-Qasim",   sub: "", folder: "Muhsin_Al_Qasim_192kbps" },
+  { id: "ibrahim_akhdar",     name: "Ibrahim Al-Akdar",       sub: "", folder: "Ibrahim_Akhdar_32kbps" },
+  { id: "akram_alaqimy",      name: "Akram Alalaqmi",         sub: "", folder: "Akram_AlAlaqimy_128kbps" },
+  { id: "ahmad_nuaina",       name: "Ahmad Nuaina",           sub: "", folder: "Ahmed_Neana_128kbps" },
+  { id: "muhammad_abdulkareem", name: "Mohammad Abdullkarem", sub: "", folder: "Muhammad_AbdulKareem_128kbps" },
 ];
 
 const HEADPHONES_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path fill="currentColor" d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>`;
@@ -1937,9 +2067,11 @@ function openReciterModal() {
       <h2>Choose Reciter</h2>
       <p class="modal-sub">Applies to every surah and parah.</p>
       <div class="reciter-list">
-        ${RECITERS.map((r) => `
+        ${transAudioHtml()}
+      ${RECITERS.map((r) => `
           <button type="button" class="reciter-option ${r.id === activeId ? "is-active" : ""}" data-reciter="${r.id}" aria-pressed="${r.id === activeId}">
-            <span class="reciter-option__text">
+           ${reciterAvatar(r)}
+          <span class="reciter-option__text">
               <span class="reciter-option__name">${r.name}</span>
               ${r.sub ? `<span class="reciter-option__sub">${r.sub}</span>` : ""}
             </span>
@@ -1949,6 +2081,7 @@ function openReciterModal() {
     </div>
   `;
   document.body.appendChild(overlay);
+  wireTransAudio(overlay);
 
   const onKey = (e) => { if (e.key === "Escape") close(); };
   const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
@@ -2765,9 +2898,9 @@ if (translationContentEl && !translationContentEl.dataset.hasListener) {
 
       // Urdu translation URL: only exists for the 3rd reciter (has translationFolder), else null
       const getUrduUrl = (s, a) => {
-        const r = getActiveReciter();
-        if (!r.translationFolder) return null;
-        return `https://everyayah.com/data/${r.translationFolder}/${String(s).padStart(3, "0")}${String(a).padStart(3, "0")}.mp3`;
+        const tf = transAudioFolder();
+        if (!tf) return null;
+        return `https://everyayah.com/data/${tf}/${String(s).padStart(3, "0")}${String(a).padStart(3, "0")}.mp3`;
       };
 
       const continuous = type === "surah";   // Play Surah = keep going, Play Ayah = stop after this ayah
@@ -2780,7 +2913,7 @@ if (translationContentEl && !translationContentEl.dataset.hasListener) {
         if (window.currentAudioSession !== session) return; // stale or stopped
         const url = step === "urdu" ? getUrduUrl(curSurah, curAyah) : getAudioUrl(curSurah, curAyah);
         const sMeta = (state.surahs || []).find((s) => Number(s.number) === Number(curSurah));
-        barTitle = `${curSurah}. ${sMeta ? sMeta.name : `Surah ${curSurah}`}${step === "urdu" ? " · Urdu" : ""}`;
+        barTitle = `${curSurah}. ${sMeta ? sMeta.name : `Surah ${curSurah}`}${step === "urdu" ? " · Translation" : ""}`;
         if (surahTitleEl) surahTitleEl.textContent = barTitle;
         translationAudio.src = url;
         translationAudio.play().catch((err) => console.log("Audio error:", err));
@@ -4838,6 +4971,7 @@ qmWireGlobals();
 
   // Which parts the translation-ayah copy button copies (default: both)
   const parts = { arabic: true, translation: true };
+  try { Object.assign(parts, JSON.parse(localStorage.getItem("quran.cp_parts")) || {}); } catch (e) {}
 
   /* ---------- text helpers ---------- */
   const cleanText = (s) => String(s || "").replace(/[ \t]+/g, " ").trim();
@@ -4978,6 +5112,7 @@ qmWireGlobals();
       const other = key === "arabic" ? "translation" : "arabic";
       if (parts[key] && !parts[other]) return; // keep at least one ticked
       parts[key] = !parts[key];
+      try { localStorage.setItem("quran.cp_parts", JSON.stringify(parts)); } catch (err) {}
       pop.querySelectorAll(".cp-opt").forEach((el) => el.setAttribute("aria-checked", String(parts[el.dataset.part])));
     });
 
@@ -6474,7 +6609,7 @@ function rlOpenPopover(anchor, ayah) {
     closeSheet();
     const app = document.getElementById("app") || document.body;
     const plain = d.mode === "plain";
-    const tl = LANG_NAME[d.lang] || "Translation";
+    const tl = LANG_NAME[d.lang] || (d.lang === "bn" ? "Bengali" : new Intl.DisplayNames(["en"], { type: "language" }).of(d.lang));
     const o = opts();
 
     const el = document.createElement("div");
@@ -10757,6 +10892,389 @@ function openLanguageModal() {
   mount();
 })();
 
+/* =====================================================================
+   RECITATION BAR LOOK (new)  -  reciter photo + tap / swipe to enlarge
+   Paste this block directly above the BOOT comment of app.js.
+   It never touches Play, Next, Previous or Seek: their code stays as it is.
+   ===================================================================== */
+(function playerLook() {
+  if (window.__qpWired) return;
+  window.__qpWired = true;
+
+  // The reciter that belongs to the page: translation pages use their own list
+  const current = () => (/^#\/translation/.test(location.hash) ? getActiveReciter() : getNormalReciter());
+  const initials = (name) => name.replace(/^Sheikh\s+/i, "").split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
+
+  function paint() {
+    const bar = document.getElementById("player-bar");
+    const meta = bar && bar.querySelector(".player__meta");
+    if (!meta) return;
+
+    let pic = bar.querySelector(".qp-photo");
+    if (!pic) {
+      pic = document.createElement("span");
+      pic.className = "qp-photo";
+      bar.insertBefore(pic, bar.firstChild);
+    }
+    let name = meta.querySelector(".qp-name");
+    if (!name) {
+      name = document.createElement("div");
+      name.className = "qp-name";
+      meta.appendChild(name);
+    }
+    const r = current();
+    setText(name, r.name);
+    const file = r.translationFolder ? "alafasy" : (RECITER_PIC[r.id] || r.id);   // same picture names as the popup
+    const key = r.id + "|" + file;
+    if (pic.dataset.key !== key) {
+      pic.dataset.key = key;
+      const img = new Image();
+      img.alt = "";
+      img.onload = () => { if (pic.dataset.key === key) pic.replaceChildren(img); };
+      img.onerror = () => { if (!img.dataset.f) { img.dataset.f = 1; img.src = "assets/reciters/default.jpg"; } else if (pic.dataset.key === key) pic.textContent = initials(r.name); };
+      img.src = "assets/reciters/" + file + ".jpg";
+    }
+    // colour the line behind the dot
+    const seek = bar.querySelector("#player-seek");
+    if (seek) seek.style.setProperty("--qp", (Number(seek.value) || 0) + "%");
+
+    if (!bar.classList.contains("is-visible") && bar.classList.contains("qp-open")) bar.classList.remove("qp-open");
+  }
+
+  const setOpen = (bar, open) => { if (bar.classList.contains("qp-open") !== open) bar.classList.toggle("qp-open", open); };
+
+  function wire(bar) {
+    if (bar.__qpTouch) return;
+    bar.__qpTouch = true;
+    let y0 = 0, x0 = 0, tracking = false, swiped = 0;
+    const isControl = (t) => t.closest("button, input");
+    bar.addEventListener("touchstart", (e) => {
+      tracking = e.touches.length === 1 && !isControl(e.target);
+      if (tracking) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }
+    }, { passive: true });
+    bar.addEventListener("touchmove", (e) => { if (tracking && e.cancelable) e.preventDefault(); }, { passive: false });
+    bar.addEventListener("touchend", (e) => {
+      if (!tracking) return;
+      tracking = false;
+      const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+      if (Math.abs(dy) < 30 || Math.abs(dy) < Math.abs(dx)) return;
+      swiped = Date.now();
+      setOpen(bar, dy < 0);                          // up = bigger, down = small
+    });
+    bar.addEventListener("click", (e) => {
+      if (isControl(e.target) || Date.now() - swiped < 400) return;
+      setOpen(bar, !bar.classList.contains("qp-open"));
+    });
+    bar.addEventListener("input", paint);
+    // the bar redraws its texts while audio plays, so repaint after each redraw
+    new MutationObserver(paint).observe(bar, { childList: true, subtree: true });
+    new MutationObserver(paint).observe(bar, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  function find() {
+    const bar = document.getElementById("player-bar");
+    if (bar && !bar.__qpTouch) { wire(bar); paint(); }
+  }
+  new MutationObserver(find).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  document.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest(".reciter-option")) setTimeout(paint, 0);
+  });
+  window.addEventListener("hashchange", () => setTimeout(paint, 60));
+  find();
+})();
+
+/* =====================================================================
+   COPY BUTTONS + AYAH POPUP SHAPES  (new, self-contained, prefix "qc")
+   - Word by word ayah popup: "Copy" in third place (hold it to choose
+     Ayah / Transliteration / Translation), and two circles to switch
+     between the toolbar shape and the list shape.
+   - Tafsir sheet: copy button on the ayah card (hold to choose
+     Arabic / Translation) and on the tafsir card.
+   Choices are saved. No existing code is changed.
+   Paste this block directly above the BOOT comment of app.js.
+   ===================================================================== */
+(function initQcCopy() {
+  if (window.__qcWired) return;
+  window.__qcWired = true;
+
+  const ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="12" height="12" rx="3.2" fill="currentColor" opacity=".45"/><rect x="9" y="9" width="12" height="12" rx="3.2" fill="currentColor"/></svg>`;
+  const HOLD_MS = 450;
+  const SHAPE_KEY = "quran.qc_shape2";
+
+  /* ---------- saved choices ---------- */
+  const read = (key) => { try { return localStorage.getItem(key); } catch (e) { return null; } };
+  const write = (key, val) => { try { localStorage.setItem(key, val); } catch (e) { /* private mode */ } };
+
+  function ticks(key, names) {
+    let saved = {};
+    try { saved = JSON.parse(read(key)) || {}; } catch (e) { saved = {}; }
+    const out = {};
+    names.forEach((n) => { out[n] = saved[n] !== false; });          // ticked unless you unticked it
+    if (!names.some((n) => out[n])) names.forEach((n) => { out[n] = true; });
+    return out;
+  }
+
+  const WBW = { key: "quran.qc_wbw", options: [["arabic", "Ayah"], ["translit", "Transliteration"], ["translation", "Translation"]] };
+  const TAF = { key: "quran.qc_tafsir_ayah", options: [["arabic", "Arabic"], ["translation", "Translation"]] };
+  const ticksOf = (set) => ticks(set.key, set.options.map((o) => o[0]));
+
+  /* ---------- copying ---------- */
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+    } catch (e) { /* use the older way below */ }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  const say = (message, type) => { if (typeof toast === "function") toast(message, type || "success"); };
+
+  async function deliver(text, okMsg) {
+    if (!text) { say("Nothing to copy", "info"); return false; }
+    if (await copyText(text)) { say(okMsg, "success"); return true; }
+    say("Couldn't copy. Please select the text manually.", "error");
+    return false;
+  }
+
+  /* ---------- the small "what to copy" popup (same look as Quran with Translation) ---------- */
+  let small = null;
+
+  function closeSmall() {
+    if (!small) return;
+    small.off();
+    small.el.remove();
+    small = null;
+  }
+
+  function openSmall(anchor, set) {
+    closeSmall();
+    const state_ = ticksOf(set);
+    const el = document.createElement("div");
+    el.className = "cp-pop glass qc-pop";
+    el.setAttribute("role", "group");
+    el.setAttribute("aria-label", "Choose what to copy");
+    el.innerHTML = set.options.map(([k, label]) => `
+      <button type="button" class="cp-opt" role="checkbox" aria-checked="${state_[k]}" data-part="${k}">
+        <span class="cp-opt__box" aria-hidden="true"></span><span>${label}</span>
+      </button>`).join("");
+    document.body.appendChild(el);
+
+    const r = anchor.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + "px";
+    const above = r.top - h - 8;
+    el.style.top = (above >= 8 ? above : Math.min(r.bottom + 8, window.innerHeight - h - 8)) + "px";
+
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();                       // keeps the ayah popup open behind it
+      const o = e.target.closest(".cp-opt");
+      if (!o) return;
+      const k = o.dataset.part;
+      if (state_[k] && Object.values(state_).filter(Boolean).length === 1) return; // keep at least one ticked
+      state_[k] = !state_[k];
+      o.setAttribute("aria-checked", String(state_[k]));
+      write(set.key, JSON.stringify(state_));
+    });
+
+    const opened = Date.now();
+    const outside = (e) => {
+      if (el.contains(e.target)) return;
+      if (anchor.contains(e.target) && (held || Date.now() - opened < 700)) return; // release of the long press
+      closeSmall();
+    };
+    const key = (e) => { if (e.key === "Escape") closeSmall(); };
+    const scroll = (e) => { if (!el.contains(e.target)) closeSmall(); };
+    document.addEventListener("click", outside, true);
+    document.addEventListener("keydown", key);
+    document.addEventListener("scroll", scroll, true);
+    small = {
+      el, anchor,
+      off() {
+        document.removeEventListener("click", outside, true);
+        document.removeEventListener("keydown", key);
+        document.removeEventListener("scroll", scroll, true);
+      },
+    };
+  }
+
+  /* ---------- tap = copy, hold = options ---------- */
+  let timer = 0, held = false, px = 0, py = 0;
+  const cancel = () => { clearTimeout(timer); timer = 0; };
+
+  function press(btn, set, onTap) {
+    btn.addEventListener("pointerdown", (e) => {
+      held = false; px = e.clientX; py = e.clientY;
+      cancel();
+      if (set) timer = setTimeout(() => { held = true; timer = 0; openSmall(btn, set); }, HOLD_MS);
+    });
+    btn.addEventListener("pointermove", (e) => { if (timer && Math.hypot(e.clientX - px, e.clientY - py) > 10) cancel(); });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((t) => btn.addEventListener(t, cancel));
+    btn.addEventListener("contextmenu", (e) => e.preventDefault());
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (held) { held = false; return; }        // that press opened the options
+      cancel();
+      closeSmall();
+      onTap();
+    });
+  }
+
+  /* ---------- word by word: what gets copied ---------- */
+  function wordsOf(ayah, cls) {
+    return Array.from(document.querySelectorAll(`#qm-words .qm-word[data-ayah="${ayah}"] .${cls}`))
+      .map((n) => n.textContent.trim()).filter(Boolean).join(" ");
+  }
+
+  function translationOnPage(ayah) {
+    let n = document.querySelector(`#qm-words .qm-marker[data-ayah="${ayah}"]`);
+    while (n && (n = n.nextElementSibling)) {
+      if (n.classList.contains("qm-trans")) return n.textContent.trim();
+      if (n.classList.contains("qm-word")) break;
+    }
+    return "";
+  }
+
+  async function copyAyah(surah, ayah) {
+    const t = ticksOf(WBW);
+    const arabic = t.arabic ? wordsOf(ayah, "qm-word__ar") : "";
+    const translit = t.translit ? wordsOf(ayah, "qm-word__tr") : "";
+    let translation = t.translation ? translationOnPage(ayah) : "";
+    if (t.translation && !translation) {
+      const map = await qmLoadTranslation(Number(surah), qmLang());
+      translation = (map && map.get(Number(ayah))) || "";
+    }
+    const got = [[arabic, "Ayah"], [translit, "Transliteration"], [translation, "Translation"]].filter((x) => x[0]);
+    const msg = got.length === 3 ? "Ayah copied" : got.map((x) => x[1]).join(" + ") + " copied";
+    await deliver(got.map((x) => x[0]).join("\n\n"), msg);
+  }
+
+  /* ---------- word by word popup: Copy + the two shape circles ---------- */
+  function place(pop) {
+    const marker = document.querySelector("#qm-words .qm-marker.is-open");
+    if (!marker) return;
+    const r = marker.getBoundingClientRect();
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8) + "px";
+    const below = r.bottom + 8;
+    pop.style.top = (below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 8) : below) + "px";
+  }
+
+  function setShape(pop, shape) {
+    pop.classList.toggle("qc-row", shape === "row");
+    pop.querySelectorAll("[data-qc-shape]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.qcShape === shape)));
+    place(pop);
+  }
+
+  function enhancePopup(pop) {
+    if (pop.querySelector("[data-qc-copy]")) return;
+    const marker = document.querySelector("#qm-words .qm-marker.is-open");
+    const title = pop.querySelector(".qm-popover__title");
+    if (!marker || !title) return;
+    const surah = marker.dataset.surah, ayah = marker.dataset.ayah;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "qm-popover__btn";
+    btn.setAttribute("role", "menuitem");
+    btn.setAttribute("data-qc-copy", "");
+    btn.title = "Copy (press and hold for options)";
+    btn.innerHTML = `${ICON}<span>Copy</span>`;
+    const third = pop.querySelectorAll(".qm-popover__btn")[2];
+    if (third) third.before(btn); else pop.appendChild(btn);
+    press(btn, WBW, async () => { await copyAyah(surah, ayah); try { qmClosePopover(); } catch (e) { pop.remove(); } });
+
+    const head = document.createElement("div");
+    head.className = "qc-head";
+    title.before(head);
+    head.appendChild(title);
+    const shapes = document.createElement("div");
+    shapes.className = "qc-shapes";
+    shapes.setAttribute("role", "radiogroup");
+    shapes.setAttribute("aria-label", "Popup shape");
+    shapes.innerHTML = [["row", "Toolbar shape"], ["list", "List shape"]].map(([v, label]) =>
+      `<button type="button" class="qc-shape" role="radio" data-qc-shape="${v}" aria-label="${label}" title="${label}"><i></i></button>`).join("");
+    head.appendChild(shapes);
+    shapes.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-qc-shape]");
+      if (!b) return;
+      closeSmall();
+      write(SHAPE_KEY, b.dataset.qcShape);
+      setShape(pop, b.dataset.qcShape);
+    });
+    setShape(pop, read(SHAPE_KEY) === "list" ? "list" : "row");   // left circle (toolbar) by default
+  }
+
+  /* ---------- Tafsir sheet: two copy buttons ---------- */
+  function cardButton(card, label) {
+    const host = document.createElement("div");
+    host.className = "qc-host";
+    card.before(host);
+    host.appendChild(card);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "qc-cardbtn";
+    btn.setAttribute("aria-label", label);
+    btn.title = label;
+    btn.innerHTML = ICON;
+    host.appendChild(btn);
+    return btn;
+  }
+
+  function flash(btn) {
+    btn.classList.add("is-copied");
+    setTimeout(() => btn.classList.remove("is-copied"), 1200);
+  }
+
+  function enhanceSheet(sheet) {
+    const tafsir = sheet.querySelector(".sv-read__tafsir");
+    if (!tafsir || sheet.querySelector(".qc-cardbtn")) return;
+    const ayahCard = sheet.querySelector(".sv-read:not(.sv-read__tafsir)");
+    if (!ayahCard) return;
+
+    const a = cardButton(ayahCard, "Copy ayah (press and hold for options)");
+    press(a, TAF, async () => {
+      const t = ticksOf(TAF);
+      const arabic = t.arabic ? ayahCard.querySelector(".sv-read__ar").textContent.trim() : "";
+      let translation = t.translation ? ayahCard.querySelector(".sv-read__tr").textContent.trim() : "";
+      if (translation === "…" || translation.startsWith("Translation isn't available")) translation = "";
+      if (t.translation && !translation && !arabic) { say("Translation isn't loaded yet", "info"); return; }
+      const msg = arabic && translation ? "Arabic + translation copied" : arabic ? "Arabic copied" : "Translation copied";
+      if (await deliver([arabic, translation].filter(Boolean).join("\n\n"), msg)) flash(a);
+    });
+
+    const b = cardButton(tafsir, "Copy tafsir");
+    press(b, null, async () => {
+      const src = tafsir.querySelector(".sv-read__src");      // only there once the tafsir has loaded
+      if (!src) { say("Tafsir isn't loaded yet", "info"); return; }
+      let text = String(tafsir.innerText || tafsir.textContent || "");
+      const cut = text.lastIndexOf(src.innerText);
+      if (cut > 0) text = text.slice(0, cut);
+      if (await deliver(text.trim(), "Tafsir copied")) flash(b);
+    });
+  }
+
+  /* ---------- watch for the two popups appearing ---------- */
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      for (const n of m.addedNodes) {
+        if (!(n instanceof HTMLElement)) continue;
+        if (n.id === "qm-popover") enhancePopup(n);
+        else if (n.classList.contains("sv-overlay")) enhanceSheet(n);
+      }
+    }
+    if (small && !small.anchor.isConnected) closeSmall();     // its popup or sheet was closed
+  }).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+})();
 
 /* =====================================================
    BOOT

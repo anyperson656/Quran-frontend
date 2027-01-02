@@ -2988,3 +2988,145 @@ body:has(.qb-card) *, body:has(.qb-card) *::before, body:has(.qb-card) *::after{
 /* milky white rim, light theme, compass 1 and 3 only */
 .qb-stage--dial, .qb-stage--classic{ --qb-rim: #e9e0cc; }
 [data-theme="dark"] .qb-stage--dial, [data-theme="dark"] .qb-stage--classic{ --qb-rim: #050505; }
+
+/* reciter */
+.reciter-option__pic{ position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: rgba(120,110,90,.18); border: 1px solid rgba(120,110,90,.25); }
+.reciter-option__pic b{ font-size: .8rem; font-weight: 700; color: var(--muted); }
+.reciter-option__pic img{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.reciter-option__pic + .reciter-option__text{ flex: 1; }
+
+/* translation recitation switches inside the reciter popup */
+.tr-group{
+  display: contents;
+  --sv-track-off: rgba(120,120,128,.34); --sv-track-on: #111111; --sv-knob: #ffffff; --sv-knob-on: #ffffff;
+  --sv-glass-knob: rgba(255,255,255,.34); --sv-glass-rim: rgba(255,255,255,.8);
+}
+body:has(#app[data-theme="dark"]) .tr-group{
+  --sv-track-off: rgba(255,255,255,.22); --sv-track-on: #ffffff; --sv-knob: #ffffff; --sv-knob-on: #111111;
+  --sv-glass-knob: rgba(150,150,150,.30); --sv-glass-rim: rgba(255,255,255,.55);
+}
+.tr-row{ justify-content: flex-start; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.tr-row .reciter-option__text{ flex: 1; }
+.tr-head{ margin: 6px 6px 2px; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tr-head span{ display: block; margin-top: 2px; font-size: .76rem; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.tr-head--2{ margin-top: 12px; }
+
+/* =====================================================================
+   RECITATION BAR LOOK (new)  -  append at the very END of styles.css
+   ===================================================================== */
+#player-bar.player{
+  --qp-bg: rgba(255,253,248,.74); --qp-edge: rgba(255,255,255,.95); --qp-line: rgba(60,45,20,.16); --qp-soft: rgba(60,45,20,.07);
+  left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); margin: 0 auto; max-width: 640px;
+  box-sizing: border-box; height: auto; min-height: 0; padding: 8px 10px; gap: 10px; row-gap: 10px; flex-wrap: nowrap;
+  border-radius: 26px; background: var(--qp-bg); border: 1px solid var(--qp-edge);
+  box-shadow: 0 10px 30px rgba(60,45,20,.18), inset 0 1px 0 rgba(255,255,255,.7);
+  -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  transform: translateY(calc(100% + 40px)); visibility: hidden; cursor: pointer; touch-action: none;
+  transition: transform .28s ease, visibility .28s;
+}
+[data-theme="dark"] #player-bar.player{
+  --qp-bg: rgba(38,36,32,.76); --qp-edge: rgba(255,255,255,.16); --qp-line: rgba(255,255,255,.18); --qp-soft: rgba(255,255,255,.08);
+  box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.12);
+}
+#player-bar.player.is-visible{ transform: none; visibility: visible; }
+
+.qp-photo{ flex: none; width: 46px; height: 46px; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: .85rem; font-weight: 700; color: #fff; background: linear-gradient(150deg, #c99b62, #7c5330); }
+.qp-photo img{ display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* ---------- small bar: photo, name, time line, buttons ---------- */
+#player-bar .player__meta{ flex: 0 1 auto; min-width: 0; max-width: 36%; }
+#player-bar .player__surah{ font-size: .92rem; line-height: 1.25; }
+#player-bar .player__reciter{ display: none; }
+.qp-name{ font-size: .72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#player-bar .player__progress{ order: 1; flex: 1 1 0; min-width: 56px; display: grid; grid-template-columns: 1fr 1fr; align-items: center; column-gap: 4px; row-gap: 3px; }
+#player-bar .player__seek{ grid-area: 1 / 1 / 2 / 3; width: 100%; min-width: 0; margin: 0; height: 4px; border-radius: 4px; touch-action: none;
+  background: linear-gradient(90deg, var(--accent) var(--qp, 0%), var(--qp-line) var(--qp, 0%)); }
+#player-bar .player__seek::-webkit-slider-thumb{ width: 11px; height: 11px; box-shadow: 0 0 0 2px rgba(255,255,255,.75); }
+#player-bar .player__time{ grid-row: 2; width: auto; font-size: .62rem; line-height: 1; }
+#player-bar #player-current{ grid-column: 1; text-align: left; }
+#player-bar #player-duration{ grid-column: 2; text-align: right; }
+#player-bar .player__controls{ order: 2; flex: none; gap: 2px; }
+#player-bar #player-prev{ display: none; }
+#player-bar .player__playbtn{ width: 40px !important; height: 40px !important; }
+#player-bar .player__skipbtn{ width: 34px; height: 34px; color: var(--ink); }
+#player-bar .player__volume-wrap, #player-bar .player__status{ display: none; }
+
+/* ---------- big bar (tap, or swipe up) ---------- */
+#player-bar.player.qp-open{
+  display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: 14px; row-gap: 14px; align-items: center;
+  padding: 24px 18px 18px; border-radius: 30px; max-width: 480px;
+}
+#player-bar.player.qp-open::before{ content: ""; position: absolute; top: 9px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 4px; background: var(--qp-line); }
+#player-bar.qp-open .qp-photo{ grid-area: 1 / 1; width: 72px; height: 72px; border-radius: 20px; font-size: 1.25rem; }
+#player-bar.qp-open .player__meta{ grid-area: 1 / 2; max-width: none; }
+#player-bar.qp-open .player__surah{ font-size: 1.15rem; white-space: normal; }
+#player-bar.qp-open .qp-name{ margin-top: 3px; font-size: .85rem; white-space: normal; }
+#player-bar.qp-open .player__progress{ grid-area: 2 / 1 / 3 / 3; row-gap: 8px; }
+#player-bar.qp-open .player__time{ font-size: .75rem; }
+#player-bar.qp-open .player__seek{ height: 6px; }
+#player-bar.qp-open .player__seek::-webkit-slider-thumb{ width: 16px; height: 16px; }
+#player-bar.qp-open .player__controls{ grid-area: 3 / 1 / 4 / 3; justify-content: center; gap: 22px; }
+#player-bar.qp-open #player-prev{ display: flex; }
+#player-bar.qp-open .player__skipbtn{ width: 50px; height: 50px; background: var(--qp-soft); }
+#player-bar.qp-open .player__skipbtn svg{ width: 22px; height: 22px; }
+#player-bar.qp-open .player__playbtn{ width: 64px !important; height: 64px !important; }
+#player-bar.qp-open .player__playbtn svg{ width: 24px; height: 24px; }
+@media (min-width: 720px){
+  #player-bar.player.qp-open .player__volume-wrap{ display: flex; grid-area: 4 / 1 / 5 / 3; justify-content: center; }
+}
+@media (max-width: 360px){
+  #player-bar.player{ gap: 7px; padding: 7px 8px; }
+  #player-bar:not(.qp-open) .qp-photo{ width: 38px; height: 38px; border-radius: 12px; }
+}
+
+/* =====================================================================
+   AYAH POPUP COLOURS, SHAPES + COPY BUTTONS (new, prefix "qc")
+   Append at the very end of styles.css
+   ===================================================================== */
+
+/* title + the two shape circles */
+.qc-head{ display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.qc-shapes{ display: flex; margin-inline-start: auto; }
+.qc-shape{ width: 28px; height: 26px; padding: 0; border: 0; background: transparent; color: var(--ink); cursor: pointer; display: grid; place-items: center; }
+.qc-shape i{ box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; display: grid; place-items: center; opacity: .8; }
+.qc-shape[aria-checked="true"] i{ opacity: 1; }
+.qc-shape[aria-checked="true"] i::after{ content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+/* toolbar shape: icons on top, names in a row underneath */
+#qm-popover.qc-row{ display: flex; flex-wrap: wrap; align-items: stretch; box-sizing: border-box; width: min(400px, calc(100vw - 16px)); border-radius: 22px; }
+#qm-popover.qc-row .qc-head{ flex: 0 0 100%; }
+#qm-popover.qc-row .qm-popover__btn{
+  flex: 1 1 0; width: auto; min-width: 0; flex-direction: column; justify-content: flex-start; gap: 6px;
+  padding: 9px 1px 7px; font-size: clamp(.6rem, 2.8vw, .72rem); line-height: 1.2; text-align: center;
+}
+#qm-popover.qc-row .qm-popover__btn svg{ width: 22px; height: 22px; }
+
+/* the small Ayah / Transliteration / Translation popup sits above the sheet */
+.cp-pop.qc-pop{ z-index: 95; }
+
+/* copy buttons on the two Tafsir sheet cards */
+.qc-host{ position: relative; }
+.qc-host > .sv-read{ padding-top: 46px; }
+.qc-cardbtn{
+  position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 12px;
+  background: transparent; color: var(--ink); cursor: pointer;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.qc-cardbtn svg{ width: 22px; height: 22px; }
+.qc-cardbtn:hover, .qc-cardbtn.is-copied{ background: rgba(128,128,128,.18); }
+/* =====================================================================
+   SLIM TOOLBAR POPUP (new) - append at the very end of styles.css
+   Toolbar shape shows icons only. The list shape keeps the names.
+   ===================================================================== */
+#qm-popover.qc-row{ display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; width: max-content; min-width: 0; max-width: calc(100vw - 12px); padding: 4px 6px; border-radius: 14px; }
+#qm-popover.qc-row .qc-head{ order: 1; flex: 0 0 22px; gap: 0; margin-inline-start: 4px; }
+#qm-popover.qc-row .qm-popover__title{ display: none; }
+#qm-popover.qc-row .qc-shapes{ flex-direction: column; margin: 0; }
+#qm-popover.qc-row .qc-shape{ width: 22px; height: 20px; }
+#qm-popover.qc-row .qc-shape i{ width: 13px; height: 13px; border-width: 1.5px; }
+#qm-popover.qc-row .qc-shape[aria-checked="true"] i::after{ width: 6px; height: 6px; }
+#qm-popover.qc-row .qm-popover__btn{ flex: 0 0 40px; width: 40px; min-width: 0; height: 40px; margin: 0; padding: 0; gap: 0; justify-content: center; align-items: center; border-radius: 10px; }
+#qm-popover.qc-row .qm-popover__btn svg{ width: 21px; height: 21px; }
+/* names are hidden in this shape only (screen readers can still read them) */
+#qm-popover.qc-row .qm-popover__btn span{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
